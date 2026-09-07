@@ -1,49 +1,54 @@
 # Service level objectives
 
-Layered latency SLOs for the paid public path. Sub-1 ms is **not** an end-to-end HTTP target.
+These targets cover the warm public path. Cold starts and deployments are recorded separately.
 
 ## Scope
 
-In: Vercel web, `api-gateway`, `tennis-data-service`, `match-service`, Render Redis, Neon.
+Production targets currently include the Vercel web app, API gateway, tennis-data service, match service, Render Redis, and Neon.
 
-Out of production gates until always-on: auth, user, notification, analytics, replay.
+Auth, user, notification, analytics, and replay stay outside the production gates until they are always on.
 
-Cold starts and deploys are a **separate dataset**. They must not enter warm p50/p95/p99.
+## Service targets
 
-## Gates
-
-| Layer | p50 | p95 | p99 | Errors |
+| Measurement | p50 | p95 | p99 | Error rate |
 |---|---:|---:|---:|---:|
-| In-process JMH (selected hot paths) | — | — | < 1 ms | n/a |
-| Same-region Redis op | — | < 3 ms | < 10 ms | report misses separately |
-| Indexed Neon query | — | < 25 ms | < 75 ms | — |
-| Warm backend endpoint | — | < 100 ms | < 200 ms | < 0.1% |
-| Warm public gateway (UK) | — | < 250 ms | < 500 ms | < 0.1% |
-| Web (home, catalogue, match centre) | LCP < 2.5 s | INP < 200 ms | CLS < 0.1 | — |
+| Same-region Redis operation | Report | < 3 ms | < 10 ms | Misses reported separately |
+| Indexed Neon query | Report | < 25 ms | < 75 ms | Not set |
+| Warm backend endpoint | Report | < 100 ms | < 200 ms | < 0.1% |
+| Warm public gateway from the UK | < 100 ms | < 250 ms | < 500 ms | < 0.1% |
 
-Success is **HTTP 200 only**. 401/403/429 count as failures for these gates.
+Selected in-process JMH hot paths have a p99 target below **1 ms**. This target does not apply to HTTP or database commits.
 
-## Local live delivery (lab)
+For public HTTP tests, only status 200 counts as success. Responses with 401, 403, 429, or any other status count as failures.
 
-Not a public-internet SLO. Measured from `commitObservedAt` to STOMP client receipt.
+## Browser targets
 
-| Layer | p50 | p95 | p99 | Correctness |
-|---|---:|---:|---:|---|
-| Healthy live WebSocket | report | report | < 50 ms | unrecovered gaps = 0 |
-| Failover reconnect | report | report | < 80 ms | unrecovered gaps = 0 |
+| Metric | Target |
+|---|---:|
+| Largest Contentful Paint | < 2.5 s |
+| Interaction to Next Paint | < 200 ms |
+| Cumulative Layout Shift | < 0.1 |
 
-Slow clients are excluded from the healthy p99 sample and may be disconnected. Evidence: [tests/load/baselines/2026-08-22-live-capacity.md](../tests/load/baselines/2026-08-22-live-capacity.md).
+These targets cover the home page, catalogue, and match centre.
 
-## How to measure
+## Local WebSocket targets
 
-1. Warm the three Starter services with a dedicated warm-up stage.
-2. Run `SCENARIO=smoke ./scripts/k6-load.sh` against the gateway origin.
-3. Record hardware, region, dataset, concurrency, warm-up, sample size.
-4. Store JSON under `.run/performance/` (gitignored). Commit summaries into `tests/load/baselines/` only after a reviewed run.
-5. Forked JMH: `make jmh` (shaded `benchmarks.jar`, not `exec:java`).
+| Scenario | p99 delivery | Unrecovered gaps |
+|---|---:|---:|
+| Healthy delivery | < 50 ms | 0 |
+| Failover reconnect | < 80 ms | 0 |
 
-`/api/v1` needs a live API key and warm user-service. Use `tests/load/public-api-v1.js` separately.
+These are local lab targets rather than public internet SLOs. Delivery time starts at `commitObservedAt` and ends when the STOMP client receives the event. Slow clients are excluded from the healthy-client p99 and may be disconnected. The latest staged evidence lives in [the live-capacity baseline](../tests/load/baselines/2026-08-22-live-capacity.md).
 
-## Honesty
+## Measure a result
 
-Browser → Vercel → Render RTT cannot be sub-1 ms on the public internet. Sub-1 ms claims are JMH in-process p99 with published hardware and allocation data.
+1. Warm the three Render Starter services
+2. Set `BASE_URL` and run `SCENARIO=smoke ./scripts/k6-load.sh`
+3. Run `make jmh` for the forked in-process benchmark
+4. Record hardware, regions, dataset, concurrency, warm-up, and sample size
+5. Store raw JSON under `.run/performance/`
+6. Commit a reviewed summary under `tests/load/baselines/`
+
+Test `/api/v1` separately with `tests/load/public-api-v1.js`. It requires an API key and a warm user service.
+
+Do not combine cold and warm samples, average percentile values from separate workers, or describe in-process latency as public HTTP latency. See [Performance](performance.md) for commands, current results, and known limits.
