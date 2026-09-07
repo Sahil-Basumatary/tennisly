@@ -1,8 +1,10 @@
 # Performance
 
-Measured wins on the hottest paths. Sub-1 ms is an **in-process JMH p99** on a CPU pipeline (decode, validation, state transition, event serialization). It is not public HTTP, not Postgres commit time, and not replay generation. SLOs: [docs/slo.md](slo.md).
+Tennisly measures each path separately. In-process CPU latency, replay generation, database writes, batch ingestion, HTTP cache collapse, and WebSocket delivery are not interchangeable.
 
-## What already shipped (Week 31)
+Every published result records its hardware, environment, warm-up, concurrency, dataset, and limits. Cold starts and warm runs remain separate. The current targets live in [Service level objectives](slo.md).
+
+## Current optimisations
 
 | Area | Change | Why |
 |---|---|---|
@@ -13,56 +15,54 @@ Measured wins on the hottest paths. Sub-1 ms is an **in-process JMH p99** on a C
 | Web rankings BFF | `Cache-Control: private, max-age=30, stale-while-revalidate=60` | Backend already Redis-cached |
 | Match centre | `next/dynamic` court panel + `optimizePackageImports` | Keep 3D/chart code off the critical path |
 
-## Program (after Phase 8)
+## Run the tests
 
-Public path is gateway + tennis-data + match on Render **Starter**. Auth/user stay free and are out of production SLO gates.
+The paid public path covers the gateway, tennis-data service, and match service on Render Starter. Auth, user, notification, analytics, and replay remain outside production SLO gates until they are always on.
 
-| Layer | How |
+| Command | Measures |
 |---|---|
-| Catalogue k6 | `./scripts/k6-load.sh` — public GETs, 200-only, warm-up stage |
-| `/api/v1` k6 | `tests/load/public-api-v1.js` — needs API key + warm user-service |
-| JMH | `make jmh` — shaded uber-jar, 2 JVM forks, in-process CPU p99 < 1 ms |
-| Correlation | `traceparent` / `X-Request-Id` from BFF through gateway |
-| Live ticker | Anonymous CDN cache of `/api/matches/ticker` (`s-maxage=3`, ETag/304) |
-| Live scores | Compact `/api/matches/{id}/live` and `/cursor` (`s-maxage=2`); completed matches immutable |
-| Recovery | `GET /api/matches/{id}/events?afterSequence=` stays private `no-store` |
-| WebSocket | Opt-in (`NEXT_PUBLIC_LIVE_TRANSPORT=hybrid`); HTTP is the public default |
-| Reports | `.run/performance/` (gitignored) |
+| `make jmh` | In-process CPU latency and decision throughput |
+| `make jmh-replay` | Replay solver and frame generation |
+| `make jmh-archive` | In-memory archive processing |
+| `make load-durable` | Atomic HTTP and Postgres match writes |
+| `make load-bulk` | Transactional batches and staging promotion |
+| `make load-http-live` | Near-live HTTP through a local edge stand-in |
+| `make load-http-live-stack` | Near-live HTTP with match service, Postgres, and Redis |
+| `make load-websocket` | STOMP delivery latency and correctness |
+| `make load-live-capacity` | Backpressure, replay, and node failure |
+| `make perf-evidence` | Three-fork JMH and cold and warm HTTP evidence |
 
 ```bash
 export BASE_URL=https://api-gateway-lryh.onrender.com
 SCENARIO=smoke ./scripts/k6-load.sh
 SCENARIO=load ./scripts/k6-load.sh
-# burst / soak as needed. Failure-mode checklist: ./scripts/perf-failure-modes.sh
+# Use burst or soak when needed
 ```
 
-Scenarios: `smoke` (30s, 1 VU), `load` (ramp to 8), `burst` (20 VUs), `soak` (30m).
+The scenarios are `smoke` for 30 seconds with 1 VU, `load` ramping to 8 VUs, `burst` with 20 VUs, and `soak` for 30 minutes. Use `./scripts/perf-failure-modes.sh` for the failure-mode checks.
 
-JFR is local-only: `JFR_PID=... make jfr`. Never expose JFR or Prometheus on public Render.
+JFR is local only. Run it with `JFR_PID=... make jfr`. Never expose JFR or Prometheus on public Render.
 
-## Same-budget near-live HTTP
+## Live scores
 
-The public default is **near-live scores**, not 100k WebSockets. Animated court replay stays opt-in and cacheable. Writes are unchanged: HTTP 201 only after the atomic Postgres point + counter + event log + outbox commit.
+The public site uses near-live HTTP rather than a WebSocket for every viewer. Animated court replay remains optional and cacheable. A point write returns HTTP 201 only after Postgres commits the point, counter, event log, and outbox row.
 
 | Audience request | Edge TTL | Origin work |
 |---|---|---|
 | Ticker strip | `s-maxage=3`, `stale-while-revalidate=10`, 10s client / 30s hidden tab | Redis `live-ticker:v1`, else two bounded status pages (size 12) |
 | Match-centre score | `s-maxage=2` while live; 24h immutable when completed | Compact live document keyed by `liveSequence` |
 | Court point tape | sealed sequences `immutable`; newest point `s-maxage=2` | Replay-service miss only; engine version is part of the cache key |
-| Event recovery | never CDN-cached; BFF single-flight + Redis 1s private page | genuine gaps only (`liveSequence > cursor + 1`); join and one-step skip `/events` |
+| Event recovery | Never CDN-cached; BFF single-flight + Redis 1s private page | Genuine gaps only (`liveSequence > cursor + 1`); join and one-step skip `/events` |
 
-Vercel Hobby included usage (do not burn this in a 100k demo): **100 GB Fast Data Transfer**, **10 GB Fast Origin Transfer**, **1M function invocations**, **4 CPU-hrs**. Cache hits are CDN bandwidth, not Render origin RPS. A 100k-viewer *architecture* is compact HTTP + collapse at the edge. It is not a measured 100k concurrent viewer run.
+Match-centre scores target **2 to 3 seconds** of freshness. The ticker targets about **10 seconds**. ETags return 304 when a sequence has not changed.
 
-Target freshness: **2–3 seconds** for match-centre scores, **~10 seconds** for the ticker. ETags exist so unchanged sequences cost a 304, not another JSON body.
+Do not run live HTTP load against tennisly.tv until the Vercel usage dashboard has been checked. `make load-http-live` uses a local Python CDN stand-in. `make load-http-live-stack` adds the match service, Postgres, and Redis.
 
-Do not set `ALLOW_VERCEL_LIVE_HTTP=1` against tennisly.tv unless you have checked the Hobby dashboard. Local proof is `make load-http-live` (100, then 1000) and `make load-http-live-stack` against match-service + Postgres + Redis. The Python origin is a CDN stand-in. It is not Vercel.
+Staging can enable WebSocket wake-up with `NEXT_PUBLIC_LIVE_TRANSPORT=hybrid` and `NEXT_PUBLIC_MATCH_WS_URL`. Public production uses HTTP.
 
-WebSocket wake-up remains for staging: `NEXT_PUBLIC_LIVE_TRANSPORT=hybrid` and `NEXT_PUBLIC_MATCH_WS_URL`. Public production stays HTTP.
+The original recovery-stampede run and corrected recovery behaviour are recorded in [the cache baseline](../tests/load/baselines/2026-08-26-http-live-cache.md) and [the recovery baseline](../tests/load/baselines/2026-08-26-http-live-recovery.md).
 
-Stampede dataset (2s mock cadence, recover-on-join): [tests/load/baselines/2026-08-26-http-live-cache.md](../tests/load/baselines/2026-08-26-http-live-cache.md).
-Recovery-fixed evidence (20s cadence, skip join/one-step): [tests/load/baselines/2026-08-26-http-live-recovery.md](../tests/load/baselines/2026-08-26-http-live-recovery.md).
-
-## Regions (record, do not hide)
+## Public regions
 
 | Piece | Typical region | Note |
 |---|---|---|
@@ -70,102 +70,53 @@ Recovery-fixed evidence (20s cadence, skip join/one-step): [tests/load/baselines
 | Render | Dashboard (often US) | Blueprint does not pin region |
 | Neon | Check console (`eu-west-2` in examples) | Cross-region RTT is reported, not migrated here |
 
-## Measured (2026-08-25)
+Record the actual regions with every public result. Do not infer them from local configuration.
 
-Replay physics: [tests/load/baselines/2026-08-25-replay-physics.md](../tests/load/baselines/2026-08-25-replay-physics.md).
-Archive tape: [tests/load/baselines/2026-08-25-archive-tape.md](../tests/load/baselines/2026-08-25-archive-tape.md).
-Atomic match writes: [tests/load/baselines/2026-08-25-durable-match-write.md](../tests/load/baselines/2026-08-25-durable-match-write.md).
-Bulk ingest: [tests/load/baselines/2026-08-25-bulk-ingest.md](../tests/load/baselines/2026-08-25-bulk-ingest.md).
+## Current evidence
 
-| Layer | What we ran | Result |
+The table below is a short index. Each linked baseline contains the hardware, environment, run shape, raw summary, and limits.
+
+| Path | Result | Evidence |
 |---|---|---|
-| Replay full pipeline (local JMH, 1 fork, Apple M1 Pro, Temurin 21.0.10) | solver + frames for one production-shaped point | **14,596 frames/s**; assembler-only 30.8M frames/s is a different claim |
-| Archive tape (local JMH, 1 fork, 1024m heap) | 1,000,000 unique generated events, 8 workers | **36.2 million-event tapes/s**; not HTTP or Postgres |
-| Durable match write (local, 8 VUs) | HTTP → point + counter + audit + outbox in Postgres | **638.67 commits/s**; p95 24.87 ms; p99 41.56 ms; 0 errors |
-| Bulk ingest (local, labelled separately) | transactional batches then COPY/staging | **5,458 points/s** batch; **20,991 rows/s** COPY of 1,000,000 source rows |
+| In-process CPU pipeline | **13.2 µs p99** across 3 forks | [v2 session](../tests/load/baselines/2026-08-26-v2-evidence.md) |
+| Replay full pipeline | **27,962 frames/s** across 3 forks | [v2 session](../tests/load/baselines/2026-08-26-v2-evidence.md) |
+| Archive processing | **8.9M events/s** with 1 worker and **27.0M events/s** with 8 | [v2 session](../tests/load/baselines/2026-08-26-v2-evidence.md) |
+| Atomic match write | Median **251.9 commits/s** with fsync on | [v2 session](../tests/load/baselines/2026-08-26-v2-evidence.md) |
+| Streaming bulk ingest | Median **2,744 batch points/s**, **25,608 staging rows/s**, and **26,297 promote rows/s** | [v2 session](../tests/load/baselines/2026-08-26-v2-evidence.md) |
+| Near-live HTTP real stack | **142×** collapse at 100 VUs and **597×** at 1,000, with 0 recovery requests during play | [recovery baseline](../tests/load/baselines/2026-08-26-http-live-recovery.md) |
+| WebSocket delivery | **33 ms** realistic and **28 ms** hot-topic p99 across 100 clients, with 0 gaps, duplicates, or errors | [WebSocket baseline](../tests/load/baselines/2026-08-22-live-websocket.md) |
+| Warm public gateway | **682 ms p50**, **1.84 s p95**, and **1.97 s p99**, missing the public target | [public baseline](../tests/load/baselines/2026-08-22-smoke-live.md) |
 
-`make jmh` still gates only in-process CPU p99 and point-decision throughput. Scale benches are `make jmh-replay` and `make jmh-archive`. Multi-fork evidence with JFR, cold/warm HTTP, and an ephemeral Postgres is `make perf-evidence`. Frame counts for derived replay frames/s come from [tests/load/baselines/replay-golden-sha256.txt](../tests/load/baselines/replay-golden-sha256.txt), not shell literals.
+Historical one-fork runs, before-and-after tests, and every older result remain in the [baseline index](../tests/load/baselines/README.md).
 
-The 2026-08-25 table above is **historical single-run / single-fork** evidence. Do not treat those rows as a 3-fork distribution. Replay engine 2.0.0 replaces 1.0.0 generation; stored 1.0.0 artifacts remain readable.
+## Known limits
 
-## Measured (2026-08-26, engine 2.0 / streaming ingest)
+- Sub-1 ms applies only to the in-process JMH CPU pipeline
+- Replay reached 27,962 full-pipeline frames/s. The 50k, 100k, and 250k ladders missed
+- Some warm atomic-write runs missed the 250 ms p99 target
+- Public player, ranking, and in-progress match lists are still unbounded
+- Near-live HTTP tests use a local edge stand-in rather than Vercel
+- The local WebSocket run passed at 100 clients and failed its latency gate at 1,000 clients
+- The 100,000-viewer test has not run on a distributed cluster
+- Local load generators, services, databases, and clocks share one laptop
 
-Generated from session JSON: [tests/load/baselines/2026-08-26-v2-evidence.md](../tests/load/baselines/2026-08-26-v2-evidence.md). Local floors (20% slack): [tests/load/baselines/v2-floors.json](../tests/load/baselines/v2-floors.json). Absolute floors apply to this suite, not PR CI.
+## 100,000-viewer testing
 
-| Layer | What we ran | Result |
-|---|---|---|
-| In-process CPU pipeline (3 forks) | decode + validate + state machine + event serialize | p99 **13.2 µs** (not HTTP) |
-| Replay full pipeline (3 forks, engine 2.0.0) | solver + frames for one production-shaped point | **27,962 frames/s**; 50k/100k/250k ladders **missed**; assembler-only 23.3M frames/s is a different claim |
-| Archive tape (3 forks, in-memory) | 1,000,000 events | **8.9M / 27.0M events/s** at 1 / 8 workers; not Postgres |
-| Atomic match write (ephemeral PG 16, fsync=on, 1 cold + 5 warm) | HTTP → point + counter + audit + outbox | median **251.9 commits/s**; cold p99 69.7 ms; some warm runs missed 250 ms p99 (recorded, not hidden) |
-| Streaming bulk ingest (same Postgres) | transactional batches, then COPY staging + promote | median **2,744 batch points/s**; **25,608 staging rows/s**; **26,297 promote rows/s** |
+The target is 100,000 concurrent viewers, not 100,000 origin WebSockets. Public traffic uses compact, edge-cached HTTP. STOMP remains available to a capped hybrid cohort. This is a design target rather than a measured result.
 
-HTTP stages were 10 s measured windows and 12,000 COPY rows so cold vs warm p99 is comparable. That is not a 30 s soak. Durability checks (counts, distinct sequences, staging cleaned) passed on every completed run.
+- Postgres assigns each match event a sequence in the same transaction as the event log and outbox row
+- WebSocket envelopes carry the event ID, sequence, timestamps, and current snapshot
+- `GET /api/matches/{matchId}/events?afterSequence=N&limit=1000` replays missed events
+- Redis Pub/Sub fans events out between service instances, while Postgres remains the recovery source
+- A keyed scheduler preserves order per match, and backpressure disconnects slow clients before they stall healthy ones
 
-## Measured (2026-08-26, near-live HTTP)
+`commitObservedAt` is captured after Spring reports a successful commit. It is an application-side lower bound rather than the Postgres WAL flush time. Client tests measure from that field and record clock synchronisation.
 
-Stampede dataset (do not overwrite): [tests/load/baselines/2026-08-26-http-live-cache.md](../tests/load/baselines/2026-08-26-http-live-cache.md). Recovery-fixed + real stack: [tests/load/baselines/2026-08-26-http-live-recovery.md](../tests/load/baselines/2026-08-26-http-live-recovery.md). Replay with `make load-http-live` and `make load-http-live-stack`.
+The provider-neutral jobs live in [the Kubernetes scale harness](../infrastructure/kubernetes/live-100k/README.md). `make load-live-scale` ramps from 100 to 100,000 and stops at the first failed gate. The local harness refuses more than 10,000 clients.
 
-| Layer | What we ran | Result |
-|---|---|---|
-| HTTP live cache-collapse (Python origin + edge, 100 VUs, 2s cadence) | recover-on-join stampede | **65.6×** score collapse (787 / 12); **350 uncached `/events`**; 0 errors; p50 0.68 ms; p95 14.8 ms |
-| HTTP live cache-collapse (1,000 VUs, 2s cadence) | same stampede harness | **565×** score collapse (7,919 / 14); **3,568 `/events` of 3,582 origin fetches**; p99 293 ms |
-| HTTP live recovery-fixed (Python origin + edge, 100 VUs, 20s cadence) | skip join/one-step; 3s + 25s | **120×** (2,644 / 22 origin); **0 recovery**; 99.16% score hits; p50 0.88 ms; p95 5.82 ms; p99 11.5 ms |
-| HTTP live recovery-fixed (1,000 VUs, 20s cadence) | same, 5s + 25s | **604×** (14,496 / 24 origin); **0 recovery**; 99.83% score hits; p50 0.50 ms; p95 38.6 ms; p99 55.9 ms |
-| HTTP live real stack (match-service + Postgres + Redis + edge, 100 VUs) | 15s point writes | **142×** (3,554 / 25); **0 recovery**; 99.29% hits; viewer p99 14.6 ms |
-| HTTP live real stack (1,000 VUs) | same | **597×** (16,722 / 28); **0 recovery**; 99.83% hits; viewer p99 64.4 ms |
-| Vercel Hobby / 100k viewers | not run | Hobby quotas not burned; 100k is an architecture, not a measured ceiling |
+A publishable result requires a distributed run with global latency, connection, correctness, resource, network, load-generator, and image-digest evidence. Per-worker p99 values must not be averaged.
 
-The 1,000-VU p99 is still the local edge stand-in, not Vercel. 99.83% score-cache hits is the s-maxage=2 / 3s-poll ceiling at 1,000 VUs (about 0.5 origin revalidates per second vs ~440 viewer RPS). 99.9% is the 10k-viewer arithmetic at the same TTLs, not a 1k-laptop gate. Court replay was not in this load.
-
-## Measured (2026-08-22)
-
-HTTP row: [tests/load/baselines/2026-08-22-smoke-live.md](../tests/load/baselines/2026-08-22-smoke-live.md).
-Forked JMH: [tests/load/baselines/2026-08-22-jmh-forked.md](../tests/load/baselines/2026-08-22-jmh-forked.md).
-CPU throughput: [tests/load/baselines/2026-08-22-cpu-decision-throughput.md](../tests/load/baselines/2026-08-22-cpu-decision-throughput.md).
-Durable match writes: [tests/load/baselines/2026-08-22-durable-match-write.md](../tests/load/baselines/2026-08-22-durable-match-write.md).
-Live WebSocket delivery: [tests/load/baselines/2026-08-22-live-websocket.md](../tests/load/baselines/2026-08-22-live-websocket.md).
-Staged live capacity: [tests/load/baselines/2026-08-22-live-capacity.md](../tests/load/baselines/2026-08-22-live-capacity.md).
-100k realistic staging: [tests/load/baselines/2026-08-22-live-100k-realistic.md](../tests/load/baselines/2026-08-22-live-100k-realistic.md).
-
-| Layer | What we ran | Result vs SLO |
-|---|---|---|
-| JMH hot paths (local, 2 forks, Apple M1 Pro, Temurin 21.0.10) | `apiKeyHash`, state machine, rate-limit decision, tape aggregator | p99 61.3 µs / 208 ns / 167 ns / 333 ns (**hit** 1 ms) |
-| JMH CPU decision bundle (local, 3 forks, 1 thread) | validation + rate-limit decision + eight-point aggregation | 12.40M ops/s; allocation 544 → 112 B/op |
-| Durable match write (local, 8 VUs) | HTTP → point + counter + audit + transactional outbox in Postgres | 270.63 commits/s; p95 72.09 ms; p99 150.51 ms; 0 errors |
-| Live WebSocket delivery (local, 100 clients) | Post-commit envelope → STOMP client; realistic and hot-topic profiles | p99 33 ms / 28 ms; 0 gaps, duplicates or errors |
-| Live capacity stages (local, 20–40 clients) | Hot path, slow-client isolation, reconnect replay, two-node kill | healthy p99 15 / 37 / 13 / 58 ms; unrecovered gaps 0; not 100k |
-| Live 100k realistic staging (local laptop) | Ramped 100 then 1,000 subscribers, 8 topics | 100: p99 30 ms pass; 1,000: p99 1.66 s fail; 100k not run |
-| Warm public gateway (UK → live Render) | k6 smoke, 39× HTTP 200, 0 errors | p50 682 ms, p95 1.84 s, p99 1.97 s (**miss** 250/500 ms) |
-
-Live lists are still unbounded (1450 players / 422 rankings / 230 in-progress matches in one GET). That payload plus UK→Render RTT is most of the HTTP time, not the Java hot paths.
-
-## 100k live-delivery program
-
-The target is 100,000 concurrent **viewers**. The public transport for that shape is compact, edge-cached HTTP, not 100k origin WebSockets. The STOMP path remains for a capped hybrid cohort. It is not a current capacity claim.
-
-The ordered protocol foundation is now:
-
-- Postgres allocates a monotonic sequence for each match in the same transaction as its event log and outbox row.
-- WebSocket envelopes carry `eventId`, `sequence`, `occurredAt`, `commitObservedAt`, and the current snapshot.
-- `GET /api/matches/{matchId}/events?afterSequence=N&limit=1000` supplies durable missed-event replay.
-- `(match_id, sequence_number)` is unique, so duplicate sequence allocation fails rather than silently corrupting a stream.
-- Every match-service instance subscribes to the same Redis Pub/Sub channel and republishes each envelope to its local STOMP clients.
-- A keyed serial scheduler preserves per-match publication order while allowing unrelated matches to fan out in parallel.
-- `match.live_publish_after_commit` measures from Spring's successful commit callback through Redis and each node's WebSocket broker enqueue.
-- `make load-websocket` measures STOMP connection and client delivery latency while gating sequence gaps, duplicates, malformed frames, write failures, and p99 delivery.
-
-`commitObservedAt` is captured immediately after Spring reports a successful commit. It is an honest application-side lower bound, not the database server's WAL flush timestamp. End-to-end client tests must measure from this field to receipt and report clock synchronization.
-
-The local harness supports multiple service JVMs (`MATCH_INSTANCE_COUNT`), realistic topic distribution (`WS_MODE=realistic`), one hot topic (`WS_MODE=hot`), point bursts (`POINT_INTERVAL_MS=0`), controlled reconnects (`SUBSCRIBER_ITERATIONS` and `WS_HOLD_MS`), and slow consumers (`SLOW_CLIENT_PERCENT` and `SLOW_CLIENT_DELAY_MS`). It refuses more than 10,000 local clients by default because a single load generator cannot substantiate a 100k claim.
-
-- Redis Pub/Sub is intentionally the low-latency broadcast plane, not the system of record. It is at-most-once. Postgres event logs and client sequence cursors remain the recovery plane; reconnect replay and process-failure proof are exercised by `make load-websocket-recovery` and the failover stage of `make load-live-capacity`.
-- Slow clients are disconnected when they exceed the WebSocket send-time or send-buffer limit. Healthy clients keep receiving on a dedicated outbound pool. `make load-websocket-backpressure` gates p99 on `{client:normal}` only.
-- Provider-neutral 100k jobs live in `infrastructure/kubernetes/live-100k/`. Apply them only after [tests/load/baselines/2026-08-22-live-100k-preflight.md](../tests/load/baselines/2026-08-22-live-100k-preflight.md). `make load-live-scale` ramps 100 → 100k and stops at the first failed gate.
-
-No 100k result will be published until a distributed test records connected clients, successful subscriptions, **global** p50/p95/p99 delivery from Prometheus native histograms, disconnects, replay gaps, duplicate applications, server CPU/memory/GC, network throughput, load-generator saturation, and an immutable image digest. Local laptops cannot host this job. Per-worker k6 p99 values must not be averaged.
-
-## Evidence template
+## Record a result
 
 Commit a row in `tests/load/baselines/` after a reviewed warm run:
 
@@ -184,11 +135,11 @@ limitations:
 
 Distinguish **JMH**, **service**, **public API**, and **browser** numbers. Cold start is a separate dataset.
 
-## Security note (API-key cache)
+## API key cache
 
 Revoke can lag up to **TTL seconds** (default 30). Keep TTL short.
 
-## Explicitly deferred
+## Not yet included
 
 - Paid Redis/Neon, region migration, service consolidation
 - Analytics/replay production SLOs (no live ES/R2 yet)
