@@ -1,26 +1,30 @@
-# 2026-08-22 live 100k cluster preflight
+# Cluster preflight, 22 August 2026
 
-Read-only inspection before any 100k workload. No cluster objects were created.
+This was a read-only check before any 100,000-client workload. It did not create cluster objects or run a load test.
 
-## Control plane on this Mac
+## Result
 
-- kubectl 1.36.4 installed via Homebrew (`kubernetes-cli`)
-- `~/.kube` is absent; `KUBECONFIG` is unset; `kubectl config current-context` has no context
-- docker / kind / minikube / colima / podman / gcloud / aws / az are not installed
-- no Docker-compatible GUI app in `/Applications`
+No Kubernetes API was reachable from this laptop. The previously selected existing cluster could not be inspected, sized, or billed without a kubeconfig.
 
-There is no reachable Kubernetes API from this laptop. The previously selected “existing cluster” cannot be inspected, sized, or billed until a kubeconfig is provided.
+| Check | Observation |
+|---|---|
+| kubectl | Version 1.36.4 installed through Homebrew as `kubernetes-cli` |
+| Configuration | `~/.kube` absent, `KUBECONFIG` unset, and no current context |
+| Local and cloud tools | docker, kind, minikube, colima, podman, gcloud, aws, and az absent |
+| Desktop runtime | No Docker-compatible GUI under `/Applications` |
 
-## Laptop ceiling (not a 100k host)
+## Laptop
 
-- Apple M1 Pro, 10 cores, 16 GiB RAM (`hw.memsize=17179869184`)
-- Local Postgres 16 and Redis 7 were used for 20–40 and 100-client evidence
-- k6 v2.1.0 is present
-- This machine cannot hold 100,000 client VUs plus 8 service replicas without swapping. It is a staging laptop, not the proof environment.
+| Field | Value |
+|---|---|
+| Hardware | Apple M1 Pro, 10 cores, 16 GiB RAM, `hw.memsize=17179869184` |
+| Local services | Postgres 16 and Redis 7 used for the 20 to 40 and 100-client evidence |
+| Load tool | k6 v2.1.0 |
+| Ceiling | Cannot host 100,000 VUs and 8 service replicas without swapping |
 
-## Required cluster shape (when credentials exist)
+## Provisional cluster estimate
 
-Do not apply manifests until this is confirmed on the real cluster.
+The following was the rough planning estimate recorded during this preflight. It was never provisioned and does not match the smaller resource requests in the current manifests. Use the [current harness guide](../../../infrastructure/kubernetes/live-100k/README.md) before provisioning.
 
 | Workload | Intent | Requested resources |
 |---|---|---|
@@ -28,19 +32,15 @@ Do not apply manifests until this is confirmed on the real cluster.
 | k6 workers × 10 | 10k VUs/worker at 100k | 40 CPU / 160 Gi request (16 Gi/worker) |
 | Redis × 1 | Pub/Sub bus | 0.5–2 CPU / 0.5–2 Gi |
 | Prometheus × 1 | global k6 histograms + JVM scrape | 1 CPU / 2 Gi |
-| Postgres | outside the bundle | pool 20/replica → 160 connections plus admin |
+| Postgres | outside the bundle | pool 20 per replica, giving 160 connections plus administration |
 
-Rough incremental cost if the cluster autoscale on public cloud: **£4–8 per hour** for ~6–8 memory-heavy nodes, plus the existing Postgres bill. Confirm the cloud invoice before `APPROVE_SCALE_PROVISION=true`.
+The unverified incremental estimate was **£4 to £8 per hour** for about 6 to 8 memory-heavy public-cloud nodes, plus the existing Postgres bill. The cloud invoice still needed review before setting `APPROVE_SCALE_PROVISION=true`.
 
-## Image
+## Blockers
 
-`infrastructure/kubernetes/live-100k/match-service.yaml` still requires an immutable digest in `MATCH_SERVICE_IMAGE`. A placeholder tag is not a reproducible run.
+Provisioning remained blocked until all four conditions were met.
 
-## Approval gate
-
-Provisioning is blocked until:
-
-1. a kubeconfig context works (`kubectl cluster-info`)
-2. `MATCH_SERVICE_IMAGE` is a digest the cluster can pull
-3. secret `tennisly-live/tennisly-live-db` exists
-4. `APPROVE_SCALE_PROVISION=true` is set after reviewing the cost table above
+1. A kubeconfig context works through `kubectl cluster-info`
+2. `MATCH_SERVICE_IMAGE` contains an immutable digest that the cluster can pull
+3. The `tennisly-live/tennisly-live-db` secret exists
+4. `APPROVE_SCALE_PROVISION=true` is set after cost review

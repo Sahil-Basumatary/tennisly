@@ -1,57 +1,69 @@
-# Near-live HTTP recovery-fixed (2026-08-26)
+# Corrected HTTP recovery, 26 August 2026
 
-This is a **CDN viewer RPS vs origin RPS** measurement after skipping join and one-step `/events` recovery. It is not WebSocket capacity, not Vercel Hobby, and not 100k concurrent viewers.
+This run measured CDN viewer request rate against origin request rate after removing unnecessary `/events` recovery. It did not test WebSocket capacity, Vercel, or 100,000 concurrent viewers.
 
-The earlier 2-second mock cadence with recover-on-join is kept as [2026-08-26-http-live-cache.md](2026-08-26-http-live-cache.md). Do not overwrite that file.
+The earlier 2-second mock cadence recovered on first join and caused an origin stampede. It remains in the [historical cache baseline](2026-08-26-http-live-cache.md).
 
-date: 2026-08-26
-hardware: Apple M1 Pro, 10 cores, 16 GB, darwin arm64
-k6: Grafana k6 v2.1.0, ramping VUs, cursor poll ~3s + jitter, ticker every third poll
-point cadence: 20s (Python mock) / 15s (real match-service writer)
-limitations: local edge stand-in, not Vercel CDN; Hobby quotas were not used
+## Run
 
-## What changed
+| Field | Value |
+|---|---|
+| Date | `2026-08-26` |
+| Hardware | Apple M1 Pro, 10 cores, 16 GB, darwin arm64 |
+| k6 | Grafana k6 v2.1.0 with ramping VUs |
+| Polling | Cursor about every 3 seconds with jitter, and ticker every third cursor request |
+| Point cadence | 20 seconds for the Python mock and 15 seconds for the real match-service writer |
+| Limits | Local edge stand-in rather than Vercel CDN. Vercel quotas were not used |
 
-Viewers poll `GET /api/matches/{id}/cursor` with `If-None-Match`. They call `/events` only when `liveSequence > cursor + 1` **and** `cursor > 0`. Join (`cursor === 0`) and a single-sequence advance adopt the compact cursor. `/events` stays `private, no-store` at the CDN; identical pages coalesce in the BFF (`singleFlight`) and in Redis for 1s.
+## Recovery behaviour
 
-## Python origin + in-process edge (`make load-http-live`)
+Viewers poll `GET /api/matches/{id}/cursor` with `If-None-Match`. They call `/events` only when `liveSequence > cursor + 1` and `cursor > 0`. A join with `cursor === 0` and a one-sequence advance adopt the compact cursor directly. Recovery remains `private, no-store`, while identical pages coalesce through `singleFlight` in the BFF and for 1 second in Redis.
 
-origin: `scripts/live-http-edge.py` mock + edge
-command: `HTTP_LIVE_CLIENTS=100|1000 HTTP_LIVE_HOLD_S=25 HTTP_LIVE_POINT_INTERVAL_S=20 make load-http-live`
+## Python stand-in
+
+The `make load-http-live` path used the mock and edge in `scripts/live-http-edge.py`.
+
+```bash
+HTTP_LIVE_CLIENTS=100 HTTP_LIVE_HOLD_S=25 HTTP_LIVE_POINT_INTERVAL_S=20 make load-http-live
+HTTP_LIVE_CLIENTS=1000 HTTP_LIVE_HOLD_S=25 HTTP_LIVE_POINT_INTERVAL_S=20 make load-http-live
+```
 
 | Stage | Viewer reqs | Score-cache hits | Origin fetches | `/events` fetches | Unrecovered gaps | Errors |
 |---|---:|---:|---:|---:|---:|---:|
 | 100 VUs, 3s ramp + 25s hold (`k6-live-http-100-20260826T110313Z`) | 2,644 | 99.16% (2,622 / 2,644) | 22 | 0 | 0 | 0 |
 | 1,000 VUs, 5s ramp + 25s hold (`k6-live-http-1000-20260826T110407Z`) | 14,496 | 99.83% (14,472 / 14,496) | 24 | 0 | 0 | 0 |
 
-Cache-collapse (all requests were cacheable score/ticker documents):
+| Stage | Score-document collapse |
+|---|---:|
+| 100 viewers | 2,644 / 22 = **120×** |
+| 1,000 viewers | 14,496 / 24 = **604×** |
 
-- 100 viewers: 2,644 / 22 = **120×**
-- 1,000 viewers: 14,496 / 24 = **604×**
+The recovery rate was **0%** at both stages, measured as event fetches divided by cursor polls. Duplicate applications were also **0**.
 
-Recovery rate (event fetches / cursor polls): **0%** at both stages. Duplicate applications: **0**.
-
-### Latency (Python stand-in)
+### Latency
 
 | Stage | p50 | p95 | p99 | max |
 |---|---:|---:|---:|---:|
 | 100 VUs | 0.88 ms | 5.82 ms | 11.5 ms | 156 ms |
 | 1,000 VUs | 0.50 ms | 38.6 ms | 55.9 ms | 75.0 ms |
 
-Compare with the stampede 1,000-VU row: p99 293 ms, 3,568 `/events` origin fetches. Removing the recovery stampede is what dropped the tail, not a faster CPU.
+The historical 1,000-VU stampede measured 293 ms p99 and 3,568 `/events` origin fetches. Removing those unnecessary requests reduced the tail. The CPU did not change.
 
-## Real stack (`make load-http-live-stack`)
+## Real stack
 
-origin: match-service on `:18096` + local Postgres `15432` + Redis `16379`, Python edge on `:18097`
-writer: one VU, `POST /points` every 15s, HTTP 201 only after the atomic commit
-command: `HTTP_LIVE_CLIENTS=100|1000 POINT_INTERVAL_MS=15000 HTTP_LIVE_HOLD_S=30 make load-http-live-stack`
+The real stack used match service on port 18096, Postgres on 15432, Redis on 16379, and the Python edge on 18097. One writer VU called `POST /points` every 15 seconds, with HTTP 201 returned only after the atomic commit.
 
-| Stage | Cacheable viewer reqs | Score-cache hits | Edge→origin fetches | Recovery rate | Unrecovered gaps | Errors |
+```bash
+HTTP_LIVE_CLIENTS=100 POINT_INTERVAL_MS=15000 HTTP_LIVE_HOLD_S=30 make load-http-live-stack
+HTTP_LIVE_CLIENTS=1000 POINT_INTERVAL_MS=15000 HTTP_LIVE_HOLD_S=30 make load-http-live-stack
+```
+
+| Stage | Cacheable viewer reqs | Score-cache hits | Edge-to-origin fetches | Recovery rate | Unrecovered gaps | Errors |
 |---|---:|---:|---:|---:|---:|---:|
 | 100 VUs (`k6-live-http-real-100-20260826T110507Z`) | 3,554 | 99.29% (3,529 / 3,554) | 25 | 0% | 0 | 0 |
 | 1,000 VUs (`k6-live-http-real-1000-20260826T110625Z`) | 16,722 | 99.83% (16,694 / 16,722) | 28 | 0% | 0 | 0 |
 
-Collapse: **142×** at 100 VUs (3,554 / 25), **597×** at 1,000 VUs (16,722 / 28).
+Score-document collapse reached **142×** at 100 VUs from 3,554 requests and 25 origin fetches. At 1,000 VUs it reached **597×** from 16,722 requests and 28 origin fetches.
 
 ### Viewer latency (excludes writer POSTs)
 
@@ -60,25 +72,25 @@ Collapse: **142×** at 100 VUs (3,554 / 25), **597×** at 1,000 VUs (16,722 / 28
 | 100 VUs | 1.86 ms | 7.47 ms | 14.6 ms | 56.5 ms |
 | 1,000 VUs | 0.40 ms | 22.4 ms | 64.4 ms | 175 ms |
 
-All-request HTTP p99 includes the writer's durable commit (max 374 ms at 100 VUs, 533 ms at 1,000 VUs). That is Postgres write time, not viewer score-poll time.
+All-request HTTP p99 includes the writer's durable commit. Its maximum was 374 ms at 100 VUs and 533 ms at 1,000 VUs. That time came from the Postgres write rather than viewer score polling.
 
 ## Gates
 
-k6 fails the run unless:
+k6 fails the run unless all five gates pass.
 
 - `http_req_failed < 1%`
-- unrecovered gaps = 0
-- duplicate applications = 0
-- recovery rate `< 0.1%` of cursor polls
-- score-cache hit rate `> 98%` at 100 VUs and `> 99.7%` at 1,000 VUs
+- Unrecovered gaps equal 0
+- Duplicate applications equal 0
+- Recovery remains below `0.1%` of cursor polls
+- Score-cache hit rate exceeds `98%` at 100 VUs and `99.7%` at 1,000 VUs
 
-99.83% at 1,000 VUs is the **s-maxage=2 / 3s poll** ceiling (about one origin revalidate per document per TTL vs hundreds of viewer RPS). 99.9% is the 10k-viewer arithmetic at the same TTLs. Do not claim 99.9% from a 1k-laptop run.
+The 99.83% result at 1,000 VUs is the `s-maxage=2` and 3-second polling ceiling, with about one origin revalidation per document per TTL against hundreds of viewer requests/s. The 99.9% figure is arithmetic for 10,000 viewers at the same TTLs and was not measured by this run.
 
-## What this does not prove
+## Limits
 
-- Not tennisly.tv / Vercel Hobby. `ALLOW_VERCEL_LIVE_HTTP=1` is required to point k6 at a remote URL; it was not set.
-- Not 100k concurrent viewers. The local harness refuses more than 2,000 VUs.
-- Not Render origin RPS under production TLS.
-- Not court-replay throughput. Sealed point artifacts are a separate cache policy.
+- `ALLOW_VERCEL_LIVE_HTTP=1` was not set, so this did not test tennisly.tv or Vercel
+- The local harness refuses more than 2,000 VUs
+- This did not measure Render under production TLS
+- Sealed court-replay artifacts use a separate cache policy and were outside this test
 
-Measured ceiling today: **1,000 local HTTP viewers** on both the Python stand-in and match-service+Postgres, 0 errors, 0 unrecovered gaps, 0 recovery origin during normal play. 100k remains an architecture, not a result.
+The measured ceiling was **1,000 local HTTP viewers** on both the Python stand-in and match-service plus Postgres. Both recorded 0 errors, 0 unrecovered gaps, and 0 recovery origin requests during normal play. The 100,000-viewer design was not tested.

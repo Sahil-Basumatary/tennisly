@@ -13,6 +13,7 @@ from typing import Any
 CLAIM_LABELS = [
     "in-process latency",
     "replay frames/s",
+    "in-memory archive events/s",
     "atomic commit TPS",
     "transactional batch points/s",
     "staging/promote rows/s",
@@ -253,9 +254,9 @@ def main() -> None:
     if "point_frames" not in counts or "match_frames" not in counts:
         raise SystemExit(f"missing frame counts in {golden}")
     lines = [
-        f"# {manifest.get('title', 'Credible local performance evidence')}",
+        f"# {manifest.get('title', 'Local performance evidence')}",
         "",
-        "Generated from session JSON. Do not mix the five claim labels:",
+        "Generated from session JSON. Keep each measurement label separate.",
         "",
     ]
     for label in CLAIM_LABELS:
