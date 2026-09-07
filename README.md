@@ -10,7 +10,6 @@
 - Match and player analytics built from point history
 - Saved analytics views, account settings, API keys, and webhooks
 
-
 ## Stack
 
 - Next.js 16, React 19, TypeScript, Tailwind CSS, Zustand, and Babylon.js
@@ -40,9 +39,11 @@ public live scores -> Vercel CDN HTTP (sequence ETag) -> browsers
 optional WebSocket wake-up -> Redis pub/sub -> capped cohort
 ```
 
+Public live scores use short-lived, edge-cached HTTP. WebSockets are optional and reserved for a capped hybrid cohort. The 100,000-viewer design has not been measured at that scale.
+
 ## local setup
 
-Requirements:
+### Requirements
 
 - Java 21
 - Node.js 22
@@ -63,14 +64,14 @@ cp apps/web/.env.local.example apps/web/.env.local
 
 Set `TENNIS_BALLDONTLIE_API_KEY` and `TENNIS_LIVETENNIS_API_KEY` in `infrastructure/docker/.env`. Set the Clerk keys in `apps/web/.env.local` for signed-in features.
 
-Start the platform:
+Start the platform with
 
 ```bash
 make up
 make ports-print
 ```
 
-Stop everything with:
+Stop everything with
 
 ```bash
 make down
@@ -88,10 +89,10 @@ make e2e
 
 ## Contact
 
-- Email: [sahil@sahilbasumatary.dev](mailto:sahil@sahilbasumatary.dev)
-- Website: [sahilbzy.com](https://sahilbzy.com)
-- GitHub: [Sahil-Basumatary](https://github.com/Sahil-Basumatary)
-- LinkedIn: [Sahil Basumatary](https://www.linkedin.com/in/sahil-basumatary/)
+- [Email](mailto:sahil@sahilbasumatary.dev)
+- [Website](https://sahilbzy.com)
+- [GitHub](https://github.com/Sahil-Basumatary)
+- [LinkedIn](https://www.linkedin.com/in/sahil-basumatary/)
 
 ## License
 
