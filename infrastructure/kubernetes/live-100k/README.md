@@ -1,22 +1,35 @@
-# 100k live-delivery manifests
+# 100,000-client live test harness
 
-Provider-neutral Kubernetes objects for kind, k3s, EKS, GKE, or AKS. They are executable only after cluster preflight, an immutable `MATCH_SERVICE_IMAGE` digest, and `APPROVE_SCALE_PROVISION=true`. They are not a completed 100k measurement by themselves.
+These Kubernetes manifests run the staged STOMP capacity test on a temporary cluster. They support kind, k3s, EKS, GKE, and AKS, but they are not a completed 100,000-client result.
 
-Topology:
+The manifests use the `perf` profile, wildcard WebSocket origins, and ephemeral Prometheus storage. They are test infrastructure rather than production configuration.
 
-- 8 match-service replicas sharing Redis Pub/Sub and one Postgres
-- Prometheus with remote-write receiver for **global** k6 native histograms
-- Indexed k6 jobs, invoked one profile at a time
-- `k6-realistic.yaml`: 8 match topics
-- `k6-hot.yaml`: 1 match topic
+## Requirements
 
-Never apply both k6 jobs together.
+- A working Kubernetes context with enough allocatable CPU and memory
+- An immutable `MATCH_SERVICE_IMAGE` digest that the cluster can pull
+- An external Postgres database with at least 160 pooled connections for 8 replicas, plus administration capacity
+- Cost review followed by `APPROVE_SCALE_PROVISION=true`
+- The checks in the [dated preflight](../../../tests/load/baselines/2026-08-22-live-100k-preflight.md)
 
-## Preflight
+## Topology
 
-Read [tests/load/baselines/2026-08-22-live-100k-preflight.md](../../../tests/load/baselines/2026-08-22-live-100k-preflight.md). Confirm allocatable CPU/memory, autoscaling, and the Postgres `max_connections` budget (20 per replica × 8 = 160 plus admin).
+| Component | Count | Requests per instance | Limits per instance |
+|---|---:|---:|---:|
+| Match service | 8 | 1 CPU and 2 GiB | 4 CPU and 3 GiB |
+| k6 worker | Up to 10 | 2 CPU and 16 GiB | 4 CPU and 24 GiB |
+| Redis | 1 | 500m CPU and 512 MiB | 2 CPU and 2 GiB |
+| Prometheus | 1 | 500m CPU and 1 GiB | 2 CPU and 2 GiB |
 
-## Apply
+The runner uses 1 k6 worker at 100 clients, 2 at 1,000, and 10 from 10,000 onward. Below 10,000 clients it reduces each k6 worker to a 2 GiB memory request and 4 GiB limit. The cluster jobs use `grafana/k6:0.54.0`.
+
+Eight match-service replicas share Postgres and Redis Pub/Sub. Prometheus receives native k6 histograms and scrapes each service pod. The realistic job spreads clients across 8 match topics, while the hot job uses 1 topic.
+
+Never run the realistic and hot jobs together.
+
+## Prepare the cluster
+
+Create the namespace and database secret before starting the runner.
 
 ```bash
 kubectl apply -f infrastructure/kubernetes/live-100k/namespace.yaml
@@ -31,9 +44,32 @@ export APPROVE_SCALE_PROVISION=true
 PROFILE=realistic make load-live-scale
 ```
 
-`scripts/match-live-scale.sh` waits for readiness, runs 100 → 1k → 10k → 25k → 50k → 100k, and stops at the first failed gate. Hot-match is a separate `PROFILE=hot` invocation after realistic 100k passes.
+The runner applies Redis, Prometheus, and the rendered match-service deployment. It also creates the `k6-live-scripts` ConfigMap, waits for readiness, and then starts the stages.
 
-Worker 0 creates benchmark matches; other workers join `GET /api/matches/external/{id}` after HTTP 409. k6 `--execution-segment` splits subscriber VUs. Global p99 must come from Prometheus (`K6_PROMETHEUS_RW_TREND_AS_NATIVE_HISTOGRAM=true`), not by averaging worker summaries.
+## Stages
+
+| Clients | Workers | Ramp | Hold |
+|---:|---:|---:|---:|
+| 100 | 1 | 5 s | 15 s |
+| 1,000 | 2 | 20 s | 15 s |
+| 10,000 | 10 | 2 min | 2 min |
+| 25,000 | 10 | 2 min | 2 min |
+| 50,000 | 10 | 2 min | 2 min |
+| 100,000 | 10 | 10 min | 10 min |
+
+The runner stops at the first failed gate. Run the hot profile only after the realistic 100,000-client profile passes.
+
+```bash
+PROFILE=hot APPROVE_SCALE_PROVISION=true MATCH_SERVICE_IMAGE=registry.example/match-service@sha256:REPLACE make load-live-scale
+```
+
+Local mode follows the same stages but stops above 10,000 clients unless `ALLOW_LARGE_LOCAL_RUN=true`. A local laptop is not suitable evidence for the full test.
+
+## Measurements
+
+Worker 0 creates the benchmark matches. Other workers join through `GET /api/matches/external/{id}` after HTTP 409, and k6 execution segments divide subscriber VUs between workers.
+
+Use Prometheus native histograms for global percentiles. Do not average percentile summaries from individual workers.
 
 ```promql
 histogram_quantile(0.99, sum by (le) (rate(k6_live_ws_delivery_ms{client="normal"}[10m])))
@@ -41,4 +77,13 @@ sum(match_live_session_active)
 sum(match_live_subscribe_active)
 ```
 
-Publish a 100k baseline only when the run records connected clients, successful subscriptions, **global** p50/p95/p99, disconnects, replay gaps, duplicates, server CPU/memory/GC, network throughput, load-generator saturation, image digest, and cluster shape. Local laptops cannot host this job.
+## Publish a result
+
+A publishable 100,000-client baseline must record all of the following.
+
+- Connected clients and successful subscriptions
+- Global p50, p95, and p99 delivery latency
+- Disconnects, replay gaps, and duplicate applications
+- Service CPU, memory, garbage collection, and network throughput
+- Load-generator CPU, memory, and saturation
+- Immutable image digest and cluster shape
