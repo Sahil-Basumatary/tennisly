@@ -1,62 +1,55 @@
-# 2026-08-22 CPU decision throughput
+# CPU decision throughput, 22 August 2026
 
-This is an in-process CPU benchmark, not HTTP or durable database TPS.
+This run measured one in-process decision pipeline. It did not include HTTP or durable database writes.
 
-## Operation definition
+## Measured operation
 
-One `pointDecisionPipeline` operation:
+One `pointDecisionPipeline` operation performs four steps.
 
-1. validates that an in-progress match can record a point;
-2. validates the transition to completed;
-3. calculates an in-memory rate-limit decision;
-4. aggregates eight point summaries into match-side metrics.
+1. Validate that an in-progress match can record a point
+2. Validate the transition to completed
+3. Calculate an in-memory rate-limit decision
+4. Aggregate eight point summaries into match-side metrics
 
-It does not open a socket, authenticate a user, commit Postgres, publish Kafka, or execute the outbox.
+The operation does not open a socket, authenticate a user, commit to Postgres, publish to Kafka, or execute the outbox.
 
-## Protocol
+## Run
 
-- Apple M1 Pro, 10 cores, 16 GB, darwin arm64
-- Temurin 21.0.10, JMH 1.37
-- one benchmark thread
-- three isolated JVM forks
-- five 1-second warmups per fork
-- ten 1-second measurements per fork
-- 256 MiB fixed heap
-- JMH GC profiler
+| Field | Value |
+|---|---|
+| Date | `2026-08-22` |
+| Hardware | Apple M1 Pro, 10 cores, 16 GB, darwin arm64 |
+| Runtime | Temurin 21.0.10 and JMH 1.37 |
+| Threads | 1 benchmark thread |
+| Forks | 3 isolated JVMs |
+| Warm-up | 5 iterations of 1 second per fork |
+| Measurement | 10 iterations of 1 second per fork |
+| Heap | 256 MiB fixed |
+| Profiler | JMH GC profiler |
 
-## Before
+## Change
 
 The aggregator used streams, two mutable buckets and temporary side lookup objects.
 
-- throughput: 9.47M operations/s ± 1.63M (99.9% CI)
-- allocation: 544 B/operation
-- GC collections: 975 across 30 measurement iterations
-- GC time: 845 ms
+The revised aggregator resolves sides in one pass, counts with local primitives, and allocates only the returned metric records.
 
-## After
+## Results
 
-The aggregator resolves sides in one pass, counts into local primitives and allocates only the returned metric records.
-
-- throughput: 12.40M operations/s ± 3.03M (99.9% CI)
-- allocation: 112 B/operation
-- GC collections: 263 across 30 measurement iterations
-- GC time: 260 ms
-
-Observed change:
-
-- 30.9% higher mean throughput
-- 79.4% less allocation per operation
-- 73.0% fewer GC collections
-- 69.2% less GC time
+| Metric | Before | After | Observed change |
+|---|---:|---:|---:|
+| Mean throughput with 99.9% CI | 9.47M operations/s ± 1.63M | 12.40M operations/s ± 3.03M | 30.9% higher |
+| Allocation | 544 B/operation | 112 B/operation | 79.4% lower |
+| GC collections across 30 measurement iterations | 975 | 263 | 73.0% fewer |
+| GC time | 845 ms | 260 ms | 69.2% lower |
 
 The throughput confidence intervals overlap because this laptop was not CPU-isolated. Allocation per operation is stable to within 0.001 B and is the strongest regression metric. Do not present 30.9% as a laboratory-grade causal estimate.
 
 ## Regression gate
 
-The normal two-fork `make jmh` run measured 9.25M operations/s after optimization and passed:
+The normal two-fork `make jmh` run measured 9.25M operations/s after the change and passed all three checks.
 
-- point-decision floor: 1M operations/s
-- selected latency hot paths: p99 below 1 ms
-- non-empty result enforcement
+- Point-decision floor of 1M operations/s
+- Selected hot-path p99 below 1 ms
+- Non-empty result enforcement
 
-Raw JMH JSON remains under `.run/performance/` and is intentionally gitignored.
+Raw JMH JSON remains under the gitignored `.run/performance/` directory.
