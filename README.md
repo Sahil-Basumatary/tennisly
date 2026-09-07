@@ -1,6 +1,6 @@
 # Tennisly
 
-[tennisly.tv](https://tennisly.tv) is a live tennis platform for scores, rankings, match replays, and point-level analytics.
+[tennisly.tv](https://tennisly.tv) is a live tennis visualisation platform for scores, rankings, match replays, and point-level analytics.
 
 ## What it includes
 
@@ -10,19 +10,11 @@
 - Match and player analytics built from point history
 - Saved analytics views, account settings, API keys, and webhooks
 
-## Stack
+## How it works
 
-- Next.js 16, React 19, TypeScript, Tailwind CSS, Zustand, and Babylon.js
-- Java 21 and Spring Boot services for tennis data, matches, replays, analytics, users, and notifications
-- PostgreSQL for match, account, and delivery state
-- Redis for match snapshots, the live ticker aggregate, a 1s event-recovery page, and pub/sub
-- Kafka for events between services
-- Elasticsearch for match and player analytics
-- MinIO locally and S3-compatible storage for replay files
-- Clerk for authentication
-- Vitest, Playwright, JUnit, Testcontainers, Pact, and k6 for verification
+The web app uses Next.js 16, React 19, TypeScript, Zustand, and Babylon.js. Requests pass through an API gateway to Java 21 and Spring Boot services for tennis data, matches, replays, analytics, users, and notifications.
 
-## Architecture
+PostgreSQL stores match, account, and delivery state. Redis holds live snapshots and recovery data, while Kafka carries events between services. Elasticsearch supports analytics, MinIO or S3-compatible storage holds replay files, and Clerk handles authentication.
 
 ```text
 Next.js web app
@@ -39,7 +31,7 @@ public live scores -> Vercel CDN HTTP (sequence ETag) -> browsers
 optional WebSocket wake-up -> Redis pub/sub -> capped cohort
 ```
 
-Public live scores use short-lived, edge-cached HTTP. WebSockets are optional and reserved for a capped hybrid cohort. The 100,000-viewer design has not been measured at that scale.
+Live scores use short-lived, edge-cached HTTP by default. An optional WebSocket connection wakes a capped group of clients when new data is ready.
 
 ## local setup
 
