@@ -53,8 +53,8 @@ export function MatchCentreSkeleton({ match }: { match: MatchCentrePanel }) {
           {match.status === "live" ? "LIVE" : match.status}
         </span>
       </div>
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.25fr)_minmax(0,0.9fr)]">
-        <aside className="order-2 border border-hairline bg-white p-4 lg:order-1">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <aside className="order-2 border border-hairline bg-white p-4">
           <h2 className="mb-3 font-sans text-[13px] font-bold uppercase tracking-wide">
             Line-ups
           </h2>
@@ -91,7 +91,7 @@ export function MatchCentreSkeleton({ match }: { match: MatchCentrePanel }) {
             </div>
           </div>
         </aside>
-        <section className="order-1 flex min-h-[320px] flex-col border border-hairline bg-white lg:order-2">
+        <section className="order-1 flex min-h-[320px] flex-col border border-hairline bg-white lg:col-span-2">
           <div className="border-b border-hairline px-4 py-3">
             <div className="flex items-center justify-between gap-4 font-sans text-[15px] font-semibold">
               <PlayerName name={match.home.name} photoUrl={match.home.photoUrl} size="md" />

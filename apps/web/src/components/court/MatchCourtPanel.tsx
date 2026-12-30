@@ -18,7 +18,12 @@ import { ScoreBug } from "@/components/court/controls/ScoreBug";
 import { SegmentedControl } from "@/components/court/controls/SegmentedControl";
 import { SynthesizedBadge } from "@/components/court/controls/SynthesizedBadge";
 import { TransportBar } from "@/components/court/controls/TransportBar";
-import { useReducedMotion, useWebGLSupport } from "@/hooks/useClientCapabilities";
+import {
+  useCourtModels,
+  useReducedMotion,
+  useWebGLSupport,
+  useWideScreen,
+} from "@/hooks/useClientCapabilities";
 import { useReplayDriver } from "@/hooks/useReplayDriver";
 import { useReplayHotkeys } from "@/hooks/useReplayHotkeys";
 import { bounceCallAtTime } from "@/lib/bounce-call";
@@ -88,7 +93,7 @@ export function MatchCourtPanel({
   awayPlayerId,
   className,
 }: MatchCourtPanelProps) {
-  const [view, setView] = useState<"2d" | "3d">("2d");
+  const [view, setView] = useState<"2d" | "3d" | null>(null);
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>(DEFAULT_CAMERA_PRESET);
   const live = status === "live";
   const { status: replayStatus, connection } = useReplayDriver({
@@ -100,6 +105,8 @@ export function MatchCourtPanel({
   const replayUnavailable = replayStatus === "unavailable";
   const webgl = useWebGLSupport();
   const reducedMotion = useReducedMotion();
+  const wideScreen = useWideScreen();
+  const courtModels = useCourtModels(wideScreen);
   const shots = useReplaySession((s) => s.shots);
   const points = useReplaySession((s) => s.points);
   const activeShotIndex = useReplaySession((s) => s.activeShotIndex);
@@ -120,7 +127,8 @@ export function MatchCourtPanel({
     return scoreDuringTape(points, completed, score, homePlayerId, awayPlayerId);
   }, [awayPlayerId, durationSeconds, homePlayerId, pointStarts, points, score, timeSeconds]);
   const credits = photoCredits([{ name: homeName, photoUrl: homePhotoUrl }, { name: awayName, photoUrl: awayPhotoUrl }]);
-  const use3d = view === "3d" && webgl === true;
+  const activeView = view ?? (wideScreen && courtModels ? "3d" : "2d");
+  const use3d = activeView === "3d" && webgl === true;
   useReplayHotkeys({ enabled: !replayUnavailable && replayStatus === "ready" });
 
   const liveText = useMemo(() => {
@@ -153,7 +161,7 @@ export function MatchCourtPanel({
             homeName={homeName}
             awayName={awayName}
             animatePresets={!reducedMotion}
-            className="min-h-[280px] h-full w-full aspect-video lg:aspect-auto lg:min-h-[420px]"
+            className="aspect-[4/5] h-full w-full sm:aspect-video"
             label={liveText}
             onError={onVizError}
           />
@@ -162,7 +170,7 @@ export function MatchCourtPanel({
             surface={surface}
             homeName={homeName}
             awayName={awayName}
-            className="h-full min-h-[280px]"
+            className="h-full min-h-[280px] lg:min-h-[480px]"
             label={liveText}
           />
         )}
@@ -185,14 +193,16 @@ export function MatchCourtPanel({
                     size="sm"
                     tone="dark"
                   />
-                  <OverlayChipGroup
-                    label="Overlays"
-                    options={OVERLAY_OPTIONS}
-                    values={overlays}
-                    onToggle={toggleOverlay}
-                    size="sm"
-                    tone="dark"
-                  />
+                  <div className="hidden sm:block">
+                    <OverlayChipGroup
+                      label="Overlays"
+                      options={OVERLAY_OPTIONS}
+                      values={overlays}
+                      onToggle={toggleOverlay}
+                      size="sm"
+                      tone="dark"
+                    />
+                  </div>
                 </div>
               </div>
             ) : null}
@@ -233,7 +243,7 @@ export function MatchCourtPanel({
                 awayPlayerId={awayPlayerId}
                 homeLabel={homeName.slice(0, 3).toUpperCase()}
                 awayLabel={awayName.slice(0, 3).toUpperCase()}
-                className={use3d ? "top-32 sm:top-36" : "top-24 sm:top-28"}
+                className={use3d ? "hidden top-36 md:block" : "hidden top-28 md:block"}
               />
             ) : null}
             {callStamp ? (
@@ -267,7 +277,7 @@ export function MatchCourtPanel({
           The score is real. The court view is an estimate.
           {credits ? ` ${credits}` : ""}
         </p>
-        {webgl === true && view === "2d" ? (
+        {webgl === true && activeView === "2d" ? (
           <button
             type="button"
             className="font-sans text-[11px] font-semibold uppercase tracking-wide text-foreground hover:underline"
@@ -276,7 +286,7 @@ export function MatchCourtPanel({
             Open 3D court
           </button>
         ) : null}
-        {view === "3d" ? (
+        {activeView === "3d" ? (
           <button
             type="button"
             className="font-sans text-[11px] font-semibold uppercase tracking-wide text-foreground hover:underline"
