@@ -81,6 +81,8 @@ export class ReplayActors {
   private prevTime: number | null = null;
   private lastSeekRevision = -1;
   private timeSeconds = 0;
+  private deltaSeconds = 0;
+  private seeked = false;
   private readonly stringsWorld = new Vector3();
   private cues: SwingCue[] = [];
   private frames: ReplayFrame[] = [];
@@ -211,6 +213,8 @@ export class ReplayActors {
     this.prevTime = pose.timeSeconds;
     this.lastSeekRevision = seekRevision;
     this.timeSeconds = pose.timeSeconds;
+    this.deltaSeconds = deltaReplaySeconds;
+    this.seeked = seeked;
     for (const athlete of this.athletes) {
       const { side, player, hips } = athlete;
       athlete.tilt.reset();
@@ -246,6 +250,8 @@ export class ReplayActors {
       for (const athlete of this.athletes) {
         this.alignPlayer(athlete);
         this.holdBall(athlete);
+        athlete.player.sway.update(this.deltaSeconds, this.seeked);
+        athlete.player.face.update(this.timeSeconds, athlete.swing?.secondsFromContact ?? null);
       }
     }
     // The hand settles the ball last, and the trail must not see where it was before that.

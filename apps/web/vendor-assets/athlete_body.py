@@ -47,6 +47,18 @@ ATHLETES = {
     },
 }
 SHOES = "shoes05"
+# MakeHuman face units mixed into each morph the player code drives.
+EXPRESSIONS = {
+    "blink": {"eye-left-closure": 1.0, "eye-right-closure": 1.0},
+    # The body has no teeth, so an open mouth looks like a stuck-out tongue. This strains with it shut.
+    "effort": {
+        "mouth-depression-retraction": 0.4, "mouth-compression": 0.55, "eyebrows-left-down": 0.8, "eyebrows-right-down": 0.8,
+        "eye-left-slit": 0.12, "eye-right-slit": 0.12, "nose-compression": 0.6,
+    },
+}
+BROWS = "eyebrows/eyebrow001"
+LASHES = "eyelashes/eyelashes01"
+FACE = {"athlete_skin": None, "athlete_brows": BROWS, "athlete_lashes": LASHES}
 # Bends at the three finger joints: round the racket handle, and hanging loose.
 GRIP_CURL = (72, 88, 35)
 LOOSE_CURL = (26, 36, 22)
@@ -65,7 +77,8 @@ def replace_body(armature: bpy.types.Object, gender: str, assets: Path) -> None:
             bpy.data.objects.remove(obj, do_unlink=True)
     rig, parts = generate(look, assets)
     moves = fit_transforms(rig, armature)
-    fitted_parts = {name: conform(source, moves, name) for name, source in parts.items()}
+    faces = express(parts, assets)
+    fitted_parts = {name: conform(source, moves, name, faces.get(name)) for name, source in parts.items()}
     tailor(fitted_parts, armature, gender, sole)
     for fitted in fitted_parts.values():
         fitted.parent = armature
@@ -116,6 +129,60 @@ def generate(look: dict, assets: Path) -> tuple[bpy.types.Object, dict[str, bpy.
             brightness = 0.6 if part.startswith(("athlete_hair", "athlete_brows")) else 0.75 if part == "athlete_shoes" else None
             paint(source, None if fabric else texture, size, 0.8 if fabric else 0.6, soft_edge, brightness)
     return rig, parts
+
+
+def express(parts: dict[str, bpy.types.Object], assets: Path) -> dict[str, dict[str, np.ndarray]]:
+    """How far each face vertex travels in each expression, read back after the lashes and brows refit to it."""
+    from bl_ext.user_default.mpfb.entities.clothes.mhclo import Mhclo
+    from bl_ext.user_default.mpfb.services.clothesservice import ClothesService
+    from bl_ext.user_default.mpfb.services.locationservice import LocationService
+    from bl_ext.user_default.mpfb.services.targetservice import TargetService
+
+    body = parts["athlete_skin"]
+    units = Path(LocationService.get_mpfb_data("targets")) / "expression" / "units" / "caucasian"
+    for unit in sorted({unit for mix in EXPRESSIONS.values() for unit in mix}):
+        TargetService.load_target(body, str(units / f"{unit}.target.gz"), weight=0.0, name=unit)
+    keys = body.data.shape_keys.key_blocks
+    fittings = {}
+    for name, asset in FACE.items():
+        if asset:
+            fittings[name] = Mhclo()
+            fittings[name].load(str(next((assets / asset).glob("*.mhclo"))))
+            fittings[name].clothes = parts[name]
+
+    def pose(mix: dict[str, float]) -> dict[str, np.ndarray]:
+        for unit, value in mix.items():
+            keys[unit].value = value
+        for name, fitting in fittings.items():
+            ClothesService.fit_clothes_to_human(parts[name], body, mhclo=fitting, set_parent=False)
+        points = {name: rest_points(parts[name]) for name in FACE}
+        for unit in mix:
+            keys[unit].value = 0.0
+        return points
+
+    neutral = pose({})
+    faces: dict[str, dict[str, np.ndarray]] = {name: {} for name in FACE}
+    for expression, mix in EXPRESSIONS.items():
+        for name, points in pose(mix).items():
+            faces[name][expression] = points - neutral[name]
+    pose({})
+    return faces
+
+
+def rest_points(source: bpy.types.Object) -> np.ndarray:
+    mesh = rest_mesh(source)
+    points = np.array([vertex.co for vertex in mesh.vertices])
+    bpy.data.meshes.remove(mesh)
+    return points
+
+
+def rest_mesh(source: bpy.types.Object) -> bpy.types.Mesh:
+    for modifier in source.modifiers:
+        if modifier.type in ("ARMATURE", "SUBSURF"):
+            modifier.show_viewport = False
+    bpy.context.view_layer.update()
+    graph = bpy.context.evaluated_depsgraph_get()
+    return bpy.data.meshes.new_from_object(source.evaluated_get(graph), preserve_all_data_layers=True, depsgraph=graph)
 
 
 def base_texture(obj: bpy.types.Object) -> Path | None:
@@ -412,6 +479,7 @@ def move_with(garment: bpy.types.Object, under: bpy.types.Object, full: float, n
 def undershorts(skin: bpy.types.Object, low: float, high: float) -> bpy.types.Object:
     shorts = skin.copy()
     shorts.data = skin.data.copy()
+    shorts.shape_key_clear()
     shorts.name = shorts.data.name = "athlete_undershorts"
     bpy.context.scene.collection.objects.link(shorts)
     cut(shorts, lambda point: not (low < point.z < high and abs(point.x) < 0.3))
@@ -568,13 +636,10 @@ def fit_transforms(rig: bpy.types.Object, armature: bpy.types.Object) -> dict[st
     return {name: np.array(move) for name, move in moves.items()}
 
 
-def conform(source: bpy.types.Object, moves: dict[str, np.ndarray], name: str) -> bpy.types.Object:
-    for modifier in source.modifiers:
-        if modifier.type in ("ARMATURE", "SUBSURF"):
-            modifier.show_viewport = False
-    bpy.context.view_layer.update()
-    graph = bpy.context.evaluated_depsgraph_get()
-    mesh = bpy.data.meshes.new_from_object(source.evaluated_get(graph), preserve_all_data_layers=True, depsgraph=graph)
+def conform(
+    source: bpy.types.Object, moves: dict[str, np.ndarray], name: str, faces: dict[str, np.ndarray] | None = None,
+) -> bpy.types.Object:
+    mesh = rest_mesh(source)
     world = np.array(source.matrix_world)
     groups = {group.index: group.name for group in source.vertex_groups if group.name in moves}
     weights: list[dict[str, float]] = []
@@ -583,6 +648,9 @@ def conform(source: bpy.types.Object, moves: dict[str, np.ndarray], name: str) -
         if not shares:
             shares = {"head" if "hair" in name else "pelvis": 1.0}
         total = sum(shares.values())
+        for shifts in (faces or {}).values():
+            shift = world[:3, :3] @ shifts[vertex.index]
+            shifts[vertex.index] = sum((moves[bone][:3, :3] @ shift) * share for bone, share in shares.items()) / total
         point = world @ np.array((*vertex.co, 1.0))
         vertex.co = (sum((moves[bone] @ point) * share for bone, share in shares.items()) / total)[:3]
         merged: dict[str, float] = {}
@@ -603,4 +671,11 @@ def conform(source: bpy.types.Object, moves: dict[str, np.ndarray], name: str) -
     for polygon in mesh.polygons:
         polygon.use_smooth = True
     mesh.update()
+    if faces:
+        fitted.shape_key_add(name="Basis")
+        for expression, shifts in faces.items():
+            key = fitted.shape_key_add(name=expression, from_mix=False)
+            key.value = 0.0
+            for point, shift in zip(key.data, shifts):
+                point.co += Vector(shift)
     return fitted

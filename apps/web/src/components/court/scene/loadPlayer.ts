@@ -9,6 +9,8 @@ import {
 import { GLTFLoaderAnimationStartMode } from "@babylonjs/loaders/glTF/index.js";
 import type { PlayerGender, PlayerLook } from "@/lib/player-looks";
 import { applyPlayerLook } from "./playerKit";
+import { PlayerFace } from "./playerFace";
+import { PlayerSway } from "./playerSway";
 import { squareClipsToNet } from "./playerFacing";
 import { calibratePlayerGround } from "./playerGround";
 import { getPlayerLeg, type Leg } from "./playerLegs";
@@ -33,6 +35,8 @@ export type LoadedPlayer = {
   legs: readonly Leg[];
   spine?: TransformNode;
   tossHand?: TransformNode;
+  sway: PlayerSway;
+  face: PlayerFace;
   strokes: Partial<Record<SwingClip, StrokeProfile>>;
 };
 
@@ -89,7 +93,9 @@ export async function loadPlayer(
   // The glTF root owns its coordinate conversion quaternion; gameplay yaw belongs on its parent.
   const root = new TransformNode(name, scene);
   rig.parent = root;
-  return { root, clips, footOffsetY, racket, legs, spine, tossHand, strokes };
+  const sway = new PlayerSway(result.meshes);
+  const face = new PlayerFace(result.meshes, name.length + (look.heightMetres ?? 0));
+  return { root, clips, footOffsetY, racket, legs, spine, tossHand, strokes, sway, face };
 }
 
 /** Hair is left out, or a high bun would shrink the player wearing it. */
