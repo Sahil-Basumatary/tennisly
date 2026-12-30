@@ -2,6 +2,8 @@ export const WIKIMEDIA_USER_AGENT =
   "Tennisly/1.0 (https://tennisly.tv; hello@tennisly.dev)";
 
 const COMMONS_HOST = "upload.wikimedia.org";
+/** Wikipedia hands out thumbnails from here; the same path is served by the main host. */
+const COMMONS_THUMB_HOST = "thumb.wikimedia.org";
 const COMMONS_PATH = /^\/wikipedia\/.+\.(jpe?g|png|webp)$/i;
 
 /** Only Wikimedia Commons bitmap thumbs — anything else is SSRF or a useless SVG. */
@@ -9,12 +11,12 @@ export function parseCommonsPhotoUrl(raw: string): URL | null {
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:") return null;
-    if (url.hostname !== COMMONS_HOST) return null;
+    if (url.hostname !== COMMONS_HOST && url.hostname !== COMMONS_THUMB_HOST) return null;
     if (url.port !== "") return null;
     if (url.username !== "" || url.password !== "") return null;
     if (url.pathname.includes("..") || url.pathname.toLowerCase().includes("%2e%2e")) return null;
     if (!COMMONS_PATH.test(url.pathname)) return null;
-    return url;
+    return new URL(url.pathname, `https://${COMMONS_HOST}`);
   } catch {
     return null;
   }
@@ -64,7 +66,7 @@ export function commonsImageContentType(headerType: string, bytes: Uint8Array): 
   return sniffImageType(bytes);
 }
 
-/** Follow Commons redirects only onto upload.wikimedia.org — never an open redirect. */
+/** Follow Commons redirects only onto Wikimedia hosts — never an open redirect. */
 export async function fetchAllowlistedCommons(target: URL): Promise<Response | null> {
   let current = target;
   for (let hop = 0; hop < 3; hop++) {
