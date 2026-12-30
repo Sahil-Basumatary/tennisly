@@ -18,7 +18,7 @@ import { loadPlayer, type LoadedPlayer } from "./loadPlayer";
 import { strikeWeight, TorsoTilt } from "./playerAlignment";
 import { LegSolver } from "./playerLegs";
 import { movementDirection, strideToward } from "./playerLocomotion";
-import type { FootIndex, RallyMotionPlan } from "./playerMotionPlan";
+import type { FootIndex, FootSample, RallyMotionPlan } from "./playerMotionPlan";
 import {
   PlayerAnimator,
   SWING_FOLLOW_SECONDS,
@@ -53,6 +53,10 @@ const MAX_CROUCH_METRES = 0.36;
 /** Servers leave the court to meet a ball the standing reach cannot. */
 const MAX_LEAP_METRES = 0.25;
 const LEAP_TOE_POINT = 3;
+const DROP_SAMPLES = 5;
+const DROP_WINDOW_SECONDS = 0.15;
+/** Drop the hips can skip because the heel peels up to cover it. */
+const HEEL_SLACK_METRES = 0.05;
 /** Lift below which a shoe starts to take the body's weight. */
 const WEIGHT_TRANSFER_METRES = 0.12;
 /** Lift at which a shoe stops darkening the court beneath it. */
@@ -295,7 +299,7 @@ export class ReplayActors {
     root.position.y -= STRIDE_BOB * Math.max(0, ...feet.map((foot) => foot.lift));
     const crouch = player.footOffsetY - root.position.y;
     // An airborne shoe can trail out of reach, so it pulls on the hips only as it nears the court.
-    const drop = Math.max(0, ...legs.map((leg, i) => leg.requiredDrop(feet[i]!) * weightOn(feet[i]!.lift)));
+    const drop = this.easedDrop(legs, plan, feet);
     // Once the legs are straight the shoes have to leave the court for the hips to keep rising.
     const airborne = leap > 0 ? Math.min(drop, MAX_LEAP_METRES * weight) : 0;
     root.position.y -= Math.min(drop - airborne, Math.max(0, MAX_CROUCH_METRES - crouch));
@@ -321,6 +325,26 @@ export class ReplayActors {
       shadow.visibility = 0.8 * Math.max(0, 1 - foot.lift / CONTACT_SHADOW_FADE_METRES);
       shadow.setEnabled(true);
     }
+  }
+
+  /** Averages the drop over the strides around now, because a hip that reacts only on landing jolts. */
+  private easedDrop(legs: readonly LegSolver[], plan: RallyMotionPlan, feet: readonly FootSample[]): number {
+    const needed = (samples: readonly FootSample[]) =>
+      Math.max(0, ...legs.map((leg, i) => leg.requiredDrop(samples[i]!) * weightOn(samples[i]!.lift)));
+    const body = plan.bodyAt(this.timeSeconds);
+    let sum = 0;
+    let total = 0;
+    for (let i = -DROP_SAMPLES; i <= DROP_SAMPLES; i++) {
+      const time = this.timeSeconds + i / DROP_SAMPLES * DROP_WINDOW_SECONDS;
+      const weight = 1 + Math.cos(Math.PI * i / (DROP_SAMPLES + 1));
+      const there = plan.bodyAt(time);
+      sum += weight * needed(legs.map((_, foot) => {
+        const sample = plan.footAt(foot as FootIndex, time);
+        return { ...sample, x: sample.x - there.x + body.x, z: sample.z - there.z + body.z };
+      }));
+      total += weight;
+    }
+    return Math.max(sum / total, needed(feet) - HEEL_SLACK_METRES);
   }
 
   private nextStroke(timeSeconds: number, pointSequence: number, side: "home" | "away"): SwingCue["clip"] | null {

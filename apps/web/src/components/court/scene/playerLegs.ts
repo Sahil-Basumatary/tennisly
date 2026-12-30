@@ -7,6 +7,8 @@ const ANKLE_HEIGHT = 0.087;
 const ANKLE_TO_BALL = 0.155;
 /** A fully locked knee flickers between solutions, so stop just short of it. */
 const MAX_EXTENSION = 0.985;
+const HEEL_BLEND_METRES = 0.1;
+const LANDING_HEEL_RADIANS = 0.45;
 const MAX_HEEL_RISE_RADIANS = 0.9;
 const EPSILON = 1e-5;
 
@@ -119,9 +121,13 @@ export class LegSolver {
   private reachingPitch(target: FootSample): number {
     this.measure(target);
     const reach = (this.upper + this.lower) * MAX_EXTENSION;
-    if (!target.planted || Vector3.Distance(this.hip, this.ankle) <= reach) return target.pitch;
+    const flat = Vector3.Distance(this.hip, this.ankle);
+    // Eased in over the last of the drop, or the heel snaps up on the frame the shoe lands.
+    const landing = target.planted ? 1 : Math.max(0, 1 - target.lift / HEEL_BLEND_METRES);
+    if (landing === 0 || flat <= reach) return target.pitch;
     let low = target.pitch;
-    let high = Math.max(low, MAX_HEEL_RISE_RADIANS);
+    const limit = target.planted ? MAX_HEEL_RISE_RADIANS : target.pitch + LANDING_HEEL_RADIANS * landing;
+    let high = Math.max(low, Math.min(MAX_HEEL_RISE_RADIANS, limit));
     for (let i = 0; i < 10; i++) {
       const pitch = (low + high) / 2;
       this.measure({ ...target, pitch });
@@ -129,7 +135,10 @@ export class LegSolver {
       else high = pitch;
     }
     this.measure({ ...target, pitch: high });
-    return high;
+    if (Vector3.Distance(this.hip, this.ankle) < flat) return high;
+    // On a leg stretched out ahead, lifting the heel only takes the ankle further away.
+    this.measure(target);
+    return target.pitch;
   }
 
   private measure({ x, z, lift, yaw, pitch }: FootSample): void {
