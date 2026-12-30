@@ -44,29 +44,6 @@ export function roundVector3(v: Vector3): Vector3 {
   };
 }
 
-/**
- * Quadratic Bezier through contact → apex (mid-depth, apex height) → landing.
- * Used for shot-path overlays when we only have ShotSummary, not dense samples.
- */
-export function shotArcPoint(
-  contact: Vector3,
-  landing: Vector3,
-  apexHeightMetres: number,
-  t: number,
-): Vector3 {
-  const mid: Vector3 = {
-    x: (contact.x + landing.x) / 2,
-    y: (contact.y + landing.y) / 2,
-    z: apexHeightMetres,
-  };
-  const u = 1 - t;
-  return {
-    x: u * u * contact.x + 2 * u * t * mid.x + t * t * landing.x,
-    y: u * u * contact.y + 2 * u * t * mid.y + t * t * landing.y,
-    z: u * u * contact.z + 2 * u * t * mid.z + t * t * landing.z,
-  };
-}
-
 export type InterpolatedPose = {
   timeSeconds: number;
   ball: Vector3;

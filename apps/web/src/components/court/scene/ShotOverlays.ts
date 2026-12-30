@@ -3,8 +3,9 @@ import {
   SERVICE_LINE_FROM_NET_METRES,
   SINGLES_HALF_WIDTH_METRES,
 } from "@/lib/court-geometry";
-import { shotArcPoint, toBabylon } from "@/lib/replay-space";
-import type { ShotSummary } from "@/types/replay";
+import { toBabylon } from "@/lib/replay-space";
+import { buildShotPaths, fadeAfter, revealedSegments, type ShotPath } from "@/lib/shot-path";
+import type { ReplayFrame, ShotSummary } from "@/types/replay";
 import {
   Color3,
   Mesh,
@@ -14,160 +15,213 @@ import {
   Vector3,
 } from "@babylonjs/core";
 
-const ARC_SAMPLES = 28;
-const ARC_RADIUS = 0.045;
-const LANDING_RADIUS = 0.28;
+const ARC_RADIUS = 0.022;
+const LANDING_RADIUS = 0.2;
+const ARC_FADE_SECONDS = 0.45;
+const LANDING_FADE_SECONDS = 1.4;
+const BACKGROUND_ARC = 0.22;
+const BACKGROUND_LANDING = 0.4;
 
 type ShotVisual = {
+  path: ShotPath;
   arc: Mesh;
+  indicesPerSegment: number;
   landing: Mesh;
   serveBox: Mesh | null;
 };
 
+type OverlayMaterials = {
+  arc: StandardMaterial;
+  landingIn: StandardMaterial;
+  landingOut: StandardMaterial;
+  serveBox: StandardMaterial;
+};
+
 export type ShotOverlayVisibility = {
+  allShots: boolean;
   arcs: boolean;
   landings: boolean;
   serveBox: boolean;
 };
 
 /**
- * Broadcast-style shot overlays: path tubes, landing discs, serve-box highlight.
+ * Broadcast-style shot overlays. Meshes are built on demand: a match has close to a thousand shots
+ * and the default view only ever shows the one in play.
  */
 export class ShotOverlays {
   readonly root: Mesh;
-  private readonly visuals: ShotVisual[] = [];
-  private activeIndex = 0;
+  private readonly paths: Map<number, ShotPath>;
+  private readonly visuals = new Map<number, ShotVisual>();
+  private readonly shown = new Set<ShotVisual>();
+  private readonly materials: OverlayMaterials;
   private visibility: ShotOverlayVisibility = {
+    allShots: false,
     arcs: true,
     landings: true,
     serveBox: true,
   };
 
-  constructor(scene: Scene, shots: ShotSummary[]) {
+  constructor(
+    private readonly scene: Scene,
+    shots: ShotSummary[],
+    frames: ReplayFrame[],
+  ) {
     this.root = new Mesh("shotOverlays", scene);
-    for (let i = 0; i < shots.length; i++) {
-      this.visuals.push(buildShotVisual(scene, this.root, shots[i], i));
-    }
-    this.setActiveShot(0);
-    this.applyVisibility();
+    this.paths = buildShotPaths(frames, shots);
+    this.materials = buildMaterials(scene);
   }
 
-  setActiveShot(index: number): void {
-    this.activeIndex = index;
-    for (let i = 0; i < this.visuals.length; i++) {
-      const v = this.visuals[i];
-      const active = i === index;
-      const arcMat = v.arc.material as StandardMaterial;
-      arcMat.alpha = active ? 0.92 : 0.28;
-      arcMat.emissiveColor = active
-        ? new Color3(1, 0.92, 0.25)
-        : new Color3(0.55, 0.55, 0.2);
-      const landMat = v.landing.material as StandardMaterial;
-      landMat.alpha = active ? 0.85 : 0.35;
-      if (v.serveBox) {
-        v.serveBox.setEnabled(active && this.visibility.serveBox);
-        const boxMat = v.serveBox.material as StandardMaterial;
-        boxMat.alpha = active ? 0.28 : 0.1;
-      }
+  update(timeSeconds: number, shotIndex: number): void {
+    const { allShots, arcs, landings, serveBox } = this.visibility;
+    if (!allShots) {
+      for (const visual of this.shown) hide(visual);
+      this.shown.clear();
+    }
+    const current = this.visualFor(shotIndex);
+    const previous = this.visualFor(shotIndex - 1);
+    if (previous && current && previous.path.shot.pointSequence === current.path.shot.pointSequence) {
+      const floor = allShots ? BACKGROUND_ARC : 0;
+      const landingFloor = allShots ? BACKGROUND_LANDING : 0;
+      show(previous.arc, arcs, Math.max(floor, fadeAfter(timeSeconds, current.path.times[0], ARC_FADE_SECONDS)));
+      reveal(previous, previous.path.points.length - 1);
+      show(
+        previous.landing,
+        landings,
+        Math.max(landingFloor, fadeAfter(timeSeconds, previous.path.bounceSeconds, LANDING_FADE_SECONDS)),
+      );
+      previous.serveBox?.setEnabled(false);
+      this.shown.add(previous);
+    }
+    if (current) {
+      const segments = revealedSegments(current.path, timeSeconds);
+      reveal(current, segments);
+      show(current.arc, arcs && segments > 0, 1);
+      show(current.landing, landings && timeSeconds >= current.path.bounceSeconds, 1);
+      current.serveBox?.setEnabled(serveBox);
+      this.shown.add(current);
     }
   }
 
   setVisibility(flags: ShotOverlayVisibility): void {
-    this.visibility = flags;
-    this.applyVisibility();
-    this.setActiveShot(this.activeIndex);
-  }
-
-  private applyVisibility(): void {
-    for (const v of this.visuals) {
-      v.arc.setEnabled(this.visibility.arcs);
-      v.landing.setEnabled(this.visibility.landings);
-      if (v.serveBox) {
-        v.serveBox.setEnabled(this.visibility.serveBox);
-      }
+    this.visibility = { ...flags };
+    for (const visual of this.visuals.values()) hide(visual);
+    this.shown.clear();
+    if (!flags.allShots) return;
+    for (const shotIndex of this.paths.keys()) {
+      const visual = this.visualFor(shotIndex);
+      if (!visual) continue;
+      reveal(visual, visual.path.points.length - 1);
+      show(visual.arc, flags.arcs, BACKGROUND_ARC);
+      show(visual.landing, flags.landings, BACKGROUND_LANDING);
     }
   }
 
   dispose(): void {
     this.root.dispose();
+    for (const material of Object.values(this.materials)) material.dispose();
   }
+
+  private visualFor(shotIndex: number): ShotVisual | null {
+    const built = this.visuals.get(shotIndex);
+    if (built) return built;
+    const path = this.paths.get(shotIndex);
+    if (!path) return null;
+    const visual = buildShotVisual(this.scene, this.root, path, this.materials);
+    this.visuals.set(shotIndex, visual);
+    return visual;
+  }
+}
+
+function show(mesh: Mesh, enabled: boolean, opacity: number): void {
+  mesh.setEnabled(enabled && opacity > 0.01);
+  mesh.visibility = opacity;
+}
+
+function hide(visual: ShotVisual): void {
+  visual.arc.setEnabled(false);
+  visual.landing.setEnabled(false);
+  visual.serveBox?.setEnabled(false);
+}
+
+function reveal(visual: ShotVisual, segments: number): void {
+  visual.arc.subMeshes[0].indexCount = segments * visual.indicesPerSegment;
+}
+
+function overlayMaterial(scene: Scene, name: string, colour: Color3, alpha: number): StandardMaterial {
+  const material = new StandardMaterial(name, scene);
+  material.disableLighting = true;
+  material.emissiveColor = colour;
+  material.alpha = alpha;
+  material.backFaceCulling = false;
+  return material;
+}
+
+function buildMaterials(scene: Scene): OverlayMaterials {
+  return {
+    arc: overlayMaterial(scene, "shotArcMat", new Color3(0.98, 0.93, 0.62), 0.6),
+    landingIn: overlayMaterial(scene, "shotLandingInMat", new Color3(0.93, 0.96, 0.9), 0.6),
+    landingOut: overlayMaterial(scene, "shotLandingOutMat", new Color3(0.92, 0.22, 0.16), 0.75),
+    serveBox: overlayMaterial(scene, "serveBoxMat", new Color3(0.35, 0.62, 0.95), 0.14),
+  };
 }
 
 function buildShotVisual(
   scene: Scene,
   parent: Mesh,
-  shot: ShotSummary,
-  index: number,
+  path: ShotPath,
+  materials: OverlayMaterials,
 ): ShotVisual {
-  const path: Vector3[] = [];
-  for (let s = 0; s <= ARC_SAMPLES; s++) {
-    const t = s / ARC_SAMPLES;
-    const p = toBabylon(shotArcPoint(shot.contact, shot.landing, shot.apexHeightMetres, t));
-    path.push(new Vector3(p.x, p.y, p.z));
-  }
-
+  const { shot } = path;
   const arc = MeshBuilder.CreateTube(
-    `shotArc_${index}`,
-    { path, radius: ARC_RADIUS, tessellation: 8, updatable: false },
+    `shotArc_${shot.shotIndex}`,
+    {
+      path: path.points.map((point) => {
+        const p = toBabylon(point);
+        return new Vector3(p.x, p.y, p.z);
+      }),
+      radius: ARC_RADIUS,
+      tessellation: 6,
+    },
     scene,
   );
-  const arcMat = new StandardMaterial(`shotArcMat_${index}`, scene);
-  arcMat.diffuseColor = new Color3(0.95, 0.85, 0.15);
-  arcMat.emissiveColor = new Color3(0.7, 0.55, 0.1);
-  arcMat.specularColor = new Color3(0.1, 0.1, 0.05);
-  arcMat.alpha = 0.28;
-  arcMat.backFaceCulling = false;
-  arc.material = arcMat;
-  arc.parent = parent;
-  arc.isPickable = false;
-
   const land = toBabylon(shot.landing);
-  const inBounds = landingIsIn(shot.shotType, shot.landing, shot.hitter);
   const landing = MeshBuilder.CreateDisc(
-    `shotLanding_${index}`,
+    `shotLanding_${shot.shotIndex}`,
     { radius: LANDING_RADIUS, tessellation: 28 },
     scene,
   );
   landing.position.set(land.x, 0.03, land.z);
   landing.rotation.x = Math.PI / 2;
-  const landMat = new StandardMaterial(`shotLandingMat_${index}`, scene);
-  landMat.diffuseColor = inBounds
-    ? new Color3(0.15, 0.85, 0.35)
-    : new Color3(0.9, 0.15, 0.12);
-  landMat.emissiveColor = inBounds
-    ? new Color3(0.05, 0.35, 0.12)
-    : new Color3(0.4, 0.05, 0.04);
-  landMat.alpha = 0.35;
-  landMat.disableLighting = false;
-  landing.material = landMat;
-  landing.parent = parent;
-  landing.isPickable = false;
-
-  let serveBox: Mesh | null = null;
-  if (shot.shotType.includes("SERVE")) {
-    const centre = serviceBoxCentre(shot.landing, shot.hitter);
-    if (centre) {
-      const c = toBabylon(centre);
-      serveBox = MeshBuilder.CreateGround(
-        `serveBox_${index}`,
-        {
-          width: SINGLES_HALF_WIDTH_METRES,
-          height: SERVICE_LINE_FROM_NET_METRES,
-        },
-        scene,
-      );
-      serveBox.position.set(c.x, 0.025, c.z);
-      const boxMat = new StandardMaterial(`serveBoxMat_${index}`, scene);
-      boxMat.diffuseColor = new Color3(0.2, 0.55, 1);
-      boxMat.emissiveColor = new Color3(0.08, 0.22, 0.45);
-      boxMat.alpha = 0.28;
-      boxMat.backFaceCulling = false;
-      serveBox.material = boxMat;
-      serveBox.parent = parent;
-      serveBox.isPickable = false;
-      serveBox.setEnabled(false);
-    }
+  landing.material = landingIsIn(shot.shotType, shot.landing, shot.hitter)
+    ? materials.landingIn
+    : materials.landingOut;
+  arc.material = materials.arc;
+  const serveBox = shot.shotType.includes("SERVE") ? buildServeBox(scene, shot, materials.serveBox) : null;
+  for (const mesh of [arc, landing, serveBox]) {
+    if (!mesh) continue;
+    mesh.parent = parent;
+    mesh.isPickable = false;
+    mesh.setEnabled(false);
   }
+  return {
+    path,
+    arc,
+    indicesPerSegment: arc.getTotalIndices() / (path.points.length - 1),
+    landing,
+    serveBox,
+  };
+}
 
-  return { arc, landing, serveBox };
+function buildServeBox(scene: Scene, shot: ShotSummary, material: StandardMaterial): Mesh | null {
+  const centre = serviceBoxCentre(shot.landing, shot.hitter);
+  if (!centre) return null;
+  const c = toBabylon(centre);
+  const box = MeshBuilder.CreateGround(
+    `serveBox_${shot.shotIndex}`,
+    { width: SINGLES_HALF_WIDTH_METRES, height: SERVICE_LINE_FROM_NET_METRES },
+    scene,
+  );
+  box.position.set(c.x, 0.025, c.z);
+  box.material = material;
+  return box;
 }

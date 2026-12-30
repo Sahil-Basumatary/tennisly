@@ -52,7 +52,6 @@ export class CourtScene {
   private heatmaps: PositioningHeatmaps | null = null;
   private frames: ReplayFrame[] = [];
   private boundShots: ShotSummary[] | null = null;
-  private lastShotIndex = -1;
   private lastOverlayKey = "";
 
   constructor(options: CourtSceneOptions) {
@@ -154,7 +153,7 @@ export class CourtScene {
       this.bindReplayIfChanged();
       const session = useReplaySession.getState();
       const overlayKey =
-        `${session.overlays.arcs}|${session.overlays.landings}|${session.overlays.serveBox}|` +
+        `${session.overlays.allShots}|${session.overlays.arcs}|${session.overlays.landings}|${session.overlays.serveBox}|` +
         `${session.overlays.heatmapHome}|${session.overlays.heatmapAway}`;
       if (overlayKey !== this.lastOverlayKey) {
         this.lastOverlayKey = overlayKey;
@@ -166,10 +165,7 @@ export class CourtScene {
         const framePose = interpolateAtTime(this.frames, playback.timeSeconds);
         if (framePose) {
           this.actors.apply(framePose, playback.seekRevision);
-          if (framePose.shotIndex !== this.lastShotIndex) {
-            this.lastShotIndex = framePose.shotIndex;
-            this.overlays?.setActiveShot(framePose.shotIndex);
-          }
+          this.overlays?.update(playback.timeSeconds, framePose.shotIndex);
         }
       }
       this.scene.render();
@@ -199,13 +195,12 @@ export class CourtScene {
     this.heatmaps?.dispose();
     this.overlays = null;
     this.heatmaps = null;
-    this.lastShotIndex = -1;
     this.lastOverlayKey = "";
     if (session.shots.length === 0 && session.frames.length === 0) {
       this.actors?.setReplay([], []);
       return;
     }
-    this.overlays = session.shots.length > 0 ? new ShotOverlays(this.scene, session.shots) : null;
+    this.overlays = session.shots.length > 0 ? new ShotOverlays(this.scene, session.shots, session.frames) : null;
     this.heatmaps =
       session.frames.length > 0 ? new PositioningHeatmaps(this.scene, session.frames) : null;
     this.heatmaps?.setVisibility(session.overlays);

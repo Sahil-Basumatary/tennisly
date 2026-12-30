@@ -54,6 +54,7 @@ const CAMERA_OPTIONS = (Object.keys(CAMERA_PRESET_LABELS) as CameraPresetId[]).m
 }));
 
 const OVERLAY_OPTIONS = [
+  { key: "allShots", label: "All shots" },
   { key: "arcs", label: "Arcs" },
   { key: "landings", label: "Landings" },
   { key: "serveBox", label: "Serve box" },

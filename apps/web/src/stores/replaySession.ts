@@ -10,6 +10,7 @@ import { usePlayback } from "@/stores/playback";
 import type { PointReplay, PointSummary, ReplayFrame, ShotSummary } from "@/types/replay";
 
 type OverlayFlags = {
+  allShots: boolean;
   arcs: boolean;
   landings: boolean;
   serveBox: boolean;
@@ -41,6 +42,7 @@ type ReplaySessionState = {
 };
 
 const DEFAULT_OVERLAYS: OverlayFlags = {
+  allShots: false,
   arcs: true,
   landings: true,
   serveBox: true,
