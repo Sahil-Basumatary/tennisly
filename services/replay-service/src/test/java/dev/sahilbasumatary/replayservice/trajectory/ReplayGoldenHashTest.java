@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import dev.sahilbasumatary.replayservice.config.ReplayEngineProperties;
 import dev.sahilbasumatary.replayservice.domain.PlayerSide;
 import dev.sahilbasumatary.replayservice.domain.PlayerTier;
+import dev.sahilbasumatary.replayservice.domain.ServeCourt;
 import dev.sahilbasumatary.replayservice.domain.Surface;
 import dev.sahilbasumatary.replayservice.dto.response.ReplayFrame;
 import dev.sahilbasumatary.replayservice.physics.BallPhysicsSimulator;
@@ -16,13 +17,13 @@ import org.junit.jupiter.api.Test;
 class ReplayGoldenHashTest {
 
     static final String GOLDEN_POINT_FRAMES =
-            "d9c930aed61c4e0d161a9ee34e7ad69b2c1dff45379888ac4be304e48ef2cb94";
+            "5b0db49974cd473fdfa6e57fca3bda9e7f0e45dbbf4a815e03cff35dd7389ce1";
     static final String GOLDEN_POINT_SHOTS =
-            "e2b5b5fb056ce5610ff9cfb4b87c0e06a3506fbc985d864f1225436aa6f7b281";
+            "fd83c9e53a096c0e039d6483db5da7da02987097146272877a87dbf5525977f4";
     static final String GOLDEN_MATCH_FRAMES =
-            "be0023794100e9e82d2f3b9d9d8fd22fe9d80a05657c805639c2308f18b3a8ad";
-    static final int GOLDEN_POINT_FRAME_COUNT = 363;
-    static final int GOLDEN_MATCH_FRAME_COUNT = 4340;
+            "858b069bb34baa9e4991d2a5bf73a9fbf912e6b9d0c0cb2c6ab6d4cef2a104b5";
+    static final int GOLDEN_POINT_FRAME_COUNT = 381;
+    static final int GOLDEN_MATCH_FRAME_COUNT = 4559;
 
     private final ReplayEngineProperties properties = ReplayEngineFixtures.productionShapedEngine();
     private final BallPhysicsSimulator simulator = new BallPhysicsSimulator();
@@ -61,7 +62,8 @@ class ReplayGoldenHashTest {
                 Surface.HARD,
                 index,
                 ReplayEngineFixtures.POINT_SEED,
-                properties);
+                properties,
+                new PointContext(ServeCourt.DEUCE, true));
     }
 
     private List<ReplayFrame> twelvePointMatch() {
@@ -79,7 +81,8 @@ class ReplayGoldenHashTest {
                             Surface.HARD,
                             index,
                             seed,
-                            properties);
+                            properties,
+                            new PointContext(ServeCourt.DEUCE, true));
             frames.addAll(
                     assembler.framesForPoint(trajectory, cursor, properties.framesPerSecond()));
             cursor += trajectory.durationSeconds();

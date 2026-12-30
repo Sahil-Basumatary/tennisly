@@ -104,6 +104,7 @@
                     <include name="dev/sahilbasumatary/replayservice/config/ReplayEngineVersions.java"/>
                     <include name="dev/sahilbasumatary/replayservice/domain/PlayerSide.java"/>
                     <include name="dev/sahilbasumatary/replayservice/domain/PlayerTier.java"/>
+                    <include name="dev/sahilbasumatary/replayservice/domain/ServeCourt.java"/>
                     <include name="dev/sahilbasumatary/replayservice/domain/ShotType.java"/>
                     <include name="dev/sahilbasumatary/replayservice/domain/Surface.java"/>
                     <include name="dev/sahilbasumatary/replayservice/domain/SpinType.java"/>

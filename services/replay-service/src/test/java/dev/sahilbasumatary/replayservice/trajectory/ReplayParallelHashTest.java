@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import dev.sahilbasumatary.replayservice.config.ReplayEngineProperties;
 import dev.sahilbasumatary.replayservice.domain.PlayerSide;
 import dev.sahilbasumatary.replayservice.domain.PlayerTier;
+import dev.sahilbasumatary.replayservice.domain.ServeCourt;
 import dev.sahilbasumatary.replayservice.domain.Surface;
 import dev.sahilbasumatary.replayservice.dto.response.ReplayFrame;
 import dev.sahilbasumatary.replayservice.physics.BallPhysicsSimulator;
@@ -54,6 +55,7 @@ class ReplayParallelHashTest {
                 Surface.HARD,
                 index,
                 seed,
-                properties);
+                properties,
+                new PointContext(ServeCourt.DEUCE, true));
     }
 }

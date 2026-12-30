@@ -3,6 +3,7 @@ package dev.sahilbasumatary.perf;
 import dev.sahilbasumatary.replayservice.config.ReplayEngineProperties;
 import dev.sahilbasumatary.replayservice.domain.PlayerSide;
 import dev.sahilbasumatary.replayservice.domain.PlayerTier;
+import dev.sahilbasumatary.replayservice.domain.ServeCourt;
 import dev.sahilbasumatary.replayservice.domain.ShotType;
 import dev.sahilbasumatary.replayservice.domain.Surface;
 import dev.sahilbasumatary.replayservice.dto.response.ReplayFrame;
@@ -12,6 +13,7 @@ import dev.sahilbasumatary.replayservice.physics.BounceProfile;
 import dev.sahilbasumatary.replayservice.physics.LaunchSolver;
 import dev.sahilbasumatary.replayservice.physics.Vector3;
 import dev.sahilbasumatary.replayservice.trajectory.FrameAssembler;
+import dev.sahilbasumatary.replayservice.trajectory.PointContext;
 import dev.sahilbasumatary.replayservice.trajectory.PointTrajectory;
 import dev.sahilbasumatary.replayservice.trajectory.ReplayEngineFixtures;
 import dev.sahilbasumatary.replayservice.trajectory.ShotDistributionIndex;
@@ -162,6 +164,7 @@ public class ReplayPhysicsBenchmark {
                 Surface.HARD,
                 index,
                 seed,
-                properties);
+                properties,
+                new PointContext(ServeCourt.DEUCE, true));
     }
 }

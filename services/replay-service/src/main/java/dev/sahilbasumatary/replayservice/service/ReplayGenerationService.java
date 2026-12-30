@@ -10,6 +10,7 @@ import dev.sahilbasumatary.replayservice.config.ReplayEngineVersions;
 import dev.sahilbasumatary.replayservice.domain.PlayerSide;
 import dev.sahilbasumatary.replayservice.domain.PlayerTier;
 import dev.sahilbasumatary.replayservice.domain.PointOutcome;
+import dev.sahilbasumatary.replayservice.domain.ServeCourt;
 import dev.sahilbasumatary.replayservice.domain.ShotType;
 import dev.sahilbasumatary.replayservice.dto.response.MatchReplayResponse;
 import dev.sahilbasumatary.replayservice.dto.response.PointReplayResponse;
@@ -19,6 +20,7 @@ import dev.sahilbasumatary.replayservice.dto.response.ShotSummaryResponse;
 import dev.sahilbasumatary.replayservice.exception.ResourceNotFoundException;
 import dev.sahilbasumatary.replayservice.trajectory.FrameAssembler;
 import dev.sahilbasumatary.replayservice.trajectory.OrderedParallel;
+import dev.sahilbasumatary.replayservice.trajectory.PointContext;
 import dev.sahilbasumatary.replayservice.trajectory.PointTrajectory;
 import dev.sahilbasumatary.replayservice.trajectory.RallySynthesizer;
 import dev.sahilbasumatary.replayservice.trajectory.ShotDistributionIndex;
@@ -28,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -80,7 +83,7 @@ public class ReplayGenerationService {
                 OrderedParallel.map(
                         points.size(),
                         workers,
-                        slot -> simulatePoint(matchId, match, points.get(slot), index));
+                        slot -> simulatePoint(matchId, match, points, slot, index));
         double cursor = 0.0;
         for (int slot = 0; slot < points.size(); slot++) {
             PointTrajectory trajectory = trajectories.get(slot);
@@ -116,18 +119,20 @@ public class ReplayGenerationService {
 
     public PointReplayResponse generatePointReplay(UUID matchId, int sequenceNumber) {
         MatchSummary match = matchDataClient.fetchMatch(matchId);
-        MatchPointSummary point =
-                matchDataClient.fetchPoints(matchId).stream()
-                        .filter(candidate -> candidate.sequenceNumber() == sequenceNumber)
+        List<MatchPointSummary> points = matchDataClient.fetchPoints(matchId);
+        int slot =
+                IntStream.range(0, points.size())
+                        .filter(at -> points.get(at).sequenceNumber() == sequenceNumber)
                         .findFirst()
                         .orElseThrow(
                                 () ->
                                         new ResourceNotFoundException(
                                                 "Match point", matchId + "#" + sequenceNumber));
+        MatchPointSummary point = points.get(slot);
         ShotDistributionIndex index =
                 ShotDistributionIndex.from(shotDistributionClient.fetchBySurface(match.surface()));
 
-        PointTrajectory trajectory = simulatePoint(matchId, match, point, index);
+        PointTrajectory trajectory = simulatePoint(matchId, match, points, slot, index);
         List<ReplayFrame> frames =
                 frameAssembler.framesForPoint(trajectory, 0.0, engineProperties.framesPerSecond());
         List<ShotSummaryResponse> shots = frameAssembler.shotSummaries(trajectory);
@@ -144,8 +149,10 @@ public class ReplayGenerationService {
     private PointTrajectory simulatePoint(
             UUID matchId,
             MatchSummary match,
-            MatchPointSummary point,
+            List<MatchPointSummary> points,
+            int slot,
             ShotDistributionIndex index) {
+        MatchPointSummary point = points.get(slot);
         PointOutcome outcome = PointOutcome.fromExternal(point.outcome());
         PlayerSide serverSide = sideOf(match, point.serverId());
         PlayerSide receiverSide = serverSide == PlayerSide.HOME ? PlayerSide.AWAY : PlayerSide.HOME;
@@ -173,7 +180,27 @@ public class ReplayGenerationService {
                 match.surface(),
                 index,
                 seed ^ POINT_SEED_PRIME,
-                engineProperties);
+                engineProperties,
+                new PointContext(
+                        serveCourt(points, slot),
+                        lastShotLandsIn(match, point, serverSide, shotTypes.size())));
+    }
+
+    private static ServeCourt serveCourt(List<MatchPointSummary> points, int slot) {
+        if (slot == 0) {
+            return ServeCourt.DEUCE;
+        }
+        return ServeCourt.after(points.get(slot - 1).scoreSnapshot());
+    }
+
+    private boolean lastShotLandsIn(
+            MatchSummary match, MatchPointSummary point, PlayerSide serverSide, int shots) {
+        if (point.winnerId() == null) {
+            return true;
+        }
+        boolean serverHitLast = shots % 2 == 1;
+        boolean serverWon = sideOf(match, point.winnerId()) == serverSide;
+        return serverHitLast == serverWon;
     }
 
     private PointReplaySummary toPointSummary(MatchPointSummary point, PointTrajectory trajectory) {

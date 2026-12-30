@@ -16,8 +16,9 @@ public class ShotSampler {
 
     private static final double LATERAL_MARGIN_METRES = 0.20;
     private static final double DEPTH_MARGIN_METRES = 0.20;
-    private static final double SERVE_MIN_DEPTH_METRES = 3.0;
-    private static final double SERVE_MAX_DEPTH_METRES = 6.3;
+    private static final double SERVE_MIN_DEPTH_METRES = 4.0;
+    private static final double SERVE_MAX_DEPTH_METRES = 6.2;
+    private static final double SERVE_TYPICAL_DEPTH_METRES = 5.5;
     private static final double SECONDS_PER_HOUR = 3600.0;
     private static final double METRES_PER_KILOMETRE = 1000.0;
     private static final double RADIANS_PER_REVOLUTION = 2.0 * Math.PI;
@@ -36,7 +37,7 @@ public class ShotSampler {
         double depth =
                 clampDepth(
                         shotType,
-                        model.meanLandingY() + random.nextGaussian() * model.stdDevY());
+                        meanDepth(shotType, model) + random.nextGaussian() * model.stdDevY());
         double arcHeight =
                 Math.max(0.2, model.meanArcHeight() + random.nextGaussian() * model.arcStdDev());
         return new ShotParameters(
@@ -46,6 +47,13 @@ public class ShotSampler {
                 spinRateRadiansPerSecond,
                 ShotKinematics.spinType(shotType),
                 arcHeight);
+    }
+
+    /** The serve priors average past the service line, which would pin every serve to the clamp. */
+    private double meanDepth(ShotType shotType, ShotDistributionModel model) {
+        return ShotKinematics.isServe(shotType)
+                ? Math.min(model.meanLandingY(), SERVE_TYPICAL_DEPTH_METRES)
+                : model.meanLandingY();
     }
 
     private double clampLateral(double value) {

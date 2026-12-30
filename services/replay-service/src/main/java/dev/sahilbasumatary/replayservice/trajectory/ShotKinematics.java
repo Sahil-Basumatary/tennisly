@@ -2,9 +2,8 @@ package dev.sahilbasumatary.replayservice.trajectory;
 
 import dev.sahilbasumatary.replayservice.domain.ShotType;
 import dev.sahilbasumatary.replayservice.domain.SpinType;
-import dev.sahilbasumatary.replayservice.physics.CourtGeometry;
 
-/** Maps a shot type to its physical signature: contact height, dominant spin and required arc. */
+/** Maps a shot type to its physical signature: dominant spin and required arc. */
 public final class ShotKinematics {
 
     private ShotKinematics() {}
@@ -15,14 +14,6 @@ public final class ShotKinematics {
 
     public static boolean needsHighArc(ShotType shotType) {
         return shotType == ShotType.LOB || shotType == ShotType.DROP_SHOT;
-    }
-
-    public static double contactHeightMetres(ShotType shotType) {
-        return switch (shotType) {
-            case FIRST_SERVE, SECOND_SERVE, OVERHEAD -> CourtGeometry.SERVE_CONTACT_HEIGHT_METRES;
-            case FOREHAND_VOLLEY, BACKHAND_VOLLEY -> CourtGeometry.VOLLEY_CONTACT_HEIGHT_METRES;
-            default -> CourtGeometry.GROUNDSTROKE_CONTACT_HEIGHT_METRES;
-        };
     }
 
     public static SpinType spinType(ShotType shotType) {
