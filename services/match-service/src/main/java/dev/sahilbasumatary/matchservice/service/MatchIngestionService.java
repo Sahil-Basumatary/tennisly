@@ -307,21 +307,15 @@ public class MatchIngestionService {
             ScoreSnapshot snapshot, UUID homeId, UUID awayId) {
         List<List<Integer>> games =
                 snapshot.games() == null ? List.of() : snapshot.games();
-        List<Integer> home = new ArrayList<>();
-        List<Integer> away = new ArrayList<>();
-        for (List<Integer> pair : games) {
-            if (pair == null || pair.size() < 2) {
-                continue;
-            }
-            home.add(pair.get(0));
-            away.add(pair.get(1));
-        }
+        // The feed groups games by player, so [[7, 2, 3], [6, 6, 6]] is 7-6 2-6 3-6.
+        List<Integer> home = gamesFor(games, 0);
+        List<Integer> away = gamesFor(games, 1);
         List<String> points =
                 snapshot.points() == null || snapshot.points().size() < 2
                         ? List.of("0", "0")
                         : snapshot.points();
         Map<String, Object> game = new HashMap<>();
-        if (!home.isEmpty()) {
+        if (!home.isEmpty() && !away.isEmpty()) {
             game.put("homeGames", home.get(home.size() - 1));
             game.put("awayGames", away.get(away.size() - 1));
         }
@@ -341,6 +335,13 @@ public class MatchIngestionService {
                         : homeId.toString());
         score.put("players", List.of(homeId.toString(), awayId.toString()));
         return score;
+    }
+
+    private static List<Integer> gamesFor(List<List<Integer>> games, int side) {
+        if (games.size() <= side || games.get(side) == null) {
+            return List.of();
+        }
+        return games.get(side);
     }
 
     private static Map<String, Object> emptyScore(UUID homeId, UUID awayId) {

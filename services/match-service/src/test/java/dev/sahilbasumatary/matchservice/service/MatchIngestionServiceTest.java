@@ -9,11 +9,14 @@ import static org.mockito.Mockito.when;
 import dev.sahilbasumatary.matchservice.client.TennisDataMatchClient;
 import dev.sahilbasumatary.matchservice.client.TennisDataMatchClient.PlayerSide;
 import dev.sahilbasumatary.matchservice.client.TennisDataMatchClient.ResolvedPlayerDto;
+import dev.sahilbasumatary.matchservice.client.TennisDataMatchClient.ScoreSnapshot;
 import dev.sahilbasumatary.matchservice.client.TennisDataMatchClient.UpstreamMatchDto;
 import dev.sahilbasumatary.matchservice.entity.Match;
 import dev.sahilbasumatary.matchservice.repository.MatchPointRepository;
 import dev.sahilbasumatary.matchservice.repository.MatchRepository;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -43,6 +46,26 @@ class MatchIngestionServiceTest {
 
     @Test
     void storesTheSourceTourForLaterOrdering() {
+        Match saved = ingest(null);
+        assertEquals("wta", saved.getMetadata().get("tour"));
+    }
+
+    @Test
+    void readsGamesPlayerByPlayer() {
+        Match saved =
+                ingest(
+                        new ScoreSnapshot(
+                                List.of(1, 2),
+                                List.of(List.of(7, 2, 3), List.of(6, 6, 6)),
+                                List.of("0", "0"),
+                                1,
+                                false));
+        assertEquals(
+                List.of(Map.of("HOME", List.of(7, 2, 3), "AWAY", List.of(6, 6, 6))),
+                saved.getCurrentScore().get("sets"));
+    }
+
+    private static Match ingest(ScoreSnapshot score) {
         TennisDataMatchClient matchClient = mock(TennisDataMatchClient.class);
         MatchRepository matchRepository = mock(MatchRepository.class);
         MatchEventLogService eventLogService = mock(MatchEventLogService.class);
@@ -85,12 +108,12 @@ class MatchIngestionServiceTest {
                         new PlayerSide(1L, "Home", "Player", "Home Player"),
                         new PlayerSide(2L, "Away", "Player", "Away Player"),
                         null,
-                        null);
+                        score);
 
         service.upsertMatch(upstream, false, "wta");
 
         ArgumentCaptor<Match> saved = ArgumentCaptor.forClass(Match.class);
         verify(matchRepository).saveAndFlush(saved.capture());
-        assertEquals("wta", saved.getValue().getMetadata().get("tour"));
+        return saved.getValue();
     }
 }
