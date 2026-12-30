@@ -130,4 +130,5 @@ apps/web/vendor-assets/**
 !apps/web/vendor-assets/README.md
 !apps/web/vendor-assets/convert_wimbledon.py
 !apps/web/vendor-assets/convert_players.py
+!apps/web/vendor-assets/athlete_body.py
 apps/web/public/models/

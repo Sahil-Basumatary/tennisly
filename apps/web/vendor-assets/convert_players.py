@@ -2,17 +2,21 @@
 
 Usage:
   Blender --background --python convert_players.py -- \
-    <base_tpose.fbx> <clips_dir> <albedo.png> <output.glb>
+    <base_tpose.fbx> <clips_dir> <albedo.png> <output.glb> [<male|female> <movement_fbx_dir> [<makehuman_assets_dir>]]
 
 Sibling roughness.png / normal.png next to the albedo are wired automatically.
 """
 from __future__ import annotations
 
+import math
 import re
 import sys
 from pathlib import Path
 
 import bpy
+
+sys.path.insert(0, str(Path(__file__).parent))
+from athlete_body import replace_body  # noqa: E402
 
 CLIP_ALIASES = {
     r"3-IDLE": "idle",
@@ -20,11 +24,26 @@ CLIP_ALIASES = {
     r"8-Service ball": "serve",
     r"9-Hit 1 Speed1": "forehand",
     r"17-Backhand": "backhand",
-    r"22-Backhand": "backhand",
+    r"12-Hit 4 Speed1": "backhand",
     r"18-Smash": "smash",
 }
 
 REQUIRED_CLIPS = {"idle", "jog", "serve", "forehand", "backhand", "smash"}
+LATERAL = "4-Moving from left to right-Speed2-no root.fbx"
+MOVEMENT_WINDOWS = {
+    "male": {
+        "shuffle_right": (LATERAL, 24, 46),
+        "shuffle_left": (LATERAL, 106, 124),
+        "run_forward": ("5-Moving up and down-no root.fbx", 13, 36),
+        "recover_back": ("5-Moving up and down-no root.fbx", 107, 131),
+    },
+    "female": {
+        "shuffle_right": (LATERAL, 35, 55),
+        "shuffle_left": (LATERAL, 116, 134),
+        "run_forward": ("5-Moving up and down-Speed2-no root.fbx", 42, 60),
+        "recover_back": ("5-Moving up and down-Speed2-no root.fbx", 115, 137),
+    },
+}
 
 
 def action_name_for(path: Path) -> str:
@@ -37,7 +56,8 @@ def action_name_for(path: Path) -> str:
 
 
 def clear_scene() -> None:
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    # A factory reset would also switch off the extension that generates the bodies.
+    bpy.data.batch_remove([*bpy.data.objects, *bpy.data.meshes, *bpy.data.materials, *bpy.data.actions])
 
 
 def import_fbx(path: Path) -> None:
@@ -144,8 +164,47 @@ def relink_textures(search_dirs: list[Path]) -> None:
             img.reload()
 
 
+def import_action(path: Path) -> bpy.types.Action:
+    before_objs = set(bpy.data.objects)
+    import_fbx(path)
+    created = set(bpy.data.objects) - before_objs
+    armature = next((o for o in created if o.type == "ARMATURE" and o.animation_data), None)
+    action = armature.animation_data.action if armature else None
+    for obj in created:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    if not action:
+        raise SystemExit(f"No armature action found in {path}")
+    return action
+
+
+def loop_stride(action: bpy.types.Action, start: int, end: int) -> None:
+    if not action.frame_range[0] <= start < end <= action.frame_range[1]:
+        raise SystemExit(f"{action.name}: capture window {start}–{end} is out of range")
+    channelbag = action.layers[0].strips[0].channelbag(action.slots[0])
+    for curve in channelbag.fcurves:
+        values = [curve.evaluate(frame) for frame in range(start, end + 1)]
+        if curve.data_path.endswith("rotation_euler"):
+            for i in range(1, len(values)):
+                values[i] = values[i - 1] + math.remainder(values[i] - values[i - 1], math.tau)
+        # Close only the loop seam; most of the stride retains the capture.
+        close = min(5, len(values) // 4)
+        for i in range(1, close + 1):
+            weight = i / close
+            weight = weight * weight * (3 - 2 * weight)
+            index = len(values) - 1 - close + i
+            values[index] += (values[0] - values[index]) * weight
+        curve.keyframe_points.clear()
+        curve.keyframe_points.add(len(values))
+        for i, (point, value) in enumerate(zip(curve.keyframe_points, values), start=1):
+            point.co = (i, value)
+            point.interpolation = "LINEAR"
+        curve.update()
+
+
 def main() -> None:
     argv = sys.argv[sys.argv.index("--") + 1 :]
+    if len(argv) not in (4, 6, 7) or len(argv) > 4 and argv[4] not in MOVEMENT_WINDOWS:
+        raise SystemExit("Expected base FBX, clips dir, albedo, output GLB, and optional gender + movement dir + body assets")
     base_fbx = Path(argv[0])
     clips_dir = Path(argv[1])
     albedo = Path(argv[2])
@@ -169,18 +228,17 @@ def main() -> None:
 
     kept: dict[str, bpy.types.Action] = {}
     for clip in clips:
-        before_objs = set(bpy.data.objects)
-        before_actions = set(bpy.data.actions)
-        import_fbx(clip)
-        new_actions = [a for a in bpy.data.actions if a not in before_actions]
         name = action_name_for(clip)
-        if new_actions:
-            action = new_actions[0]
+        action = import_action(clip)
+        action.name = name
+        kept[name] = action
+    if len(argv) > 4:
+        movement_dir = Path(argv[5])
+        for name, (source, start, end) in MOVEMENT_WINDOWS[argv[4]].items():
+            action = import_action(movement_dir / source)
             action.name = name
+            loop_stride(action, start, end)
             kept[name] = action
-        for obj in list(bpy.data.objects):
-            if obj not in before_objs:
-                bpy.data.objects.remove(obj, do_unlink=True)
 
     if not base_arm.animation_data:
         base_arm.animation_data_create()
@@ -197,6 +255,11 @@ def main() -> None:
     missing = REQUIRED_CLIPS - set(kept)
     if missing:
         raise SystemExit(f"Missing clips {sorted(missing)} in {clips_dir}")
+
+    if len(argv) == 7:
+        base_arm.data.pose_position = "REST"
+        replace_body(base_arm, argv[4], Path(argv[6]))
+        base_arm.data.pose_position = "POSE"
 
     # Every clip import re-registers the prop textures, so resolve again before
     # packing or the export drops them with a stream of pack warnings.

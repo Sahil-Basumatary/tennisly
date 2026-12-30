@@ -42,28 +42,66 @@ vendor-assets/players/mocap/
     4-Moving from left to right-Speed2-no root.fbx
     8-Service ball-Take1-no root.fbx
     9-Hit 1 Speed1-no root.fbx
-    17-Backhand Slice-Take2-no root.fbx   # 22-Backhand Slice on tenniswoman
+    17-Backhand Slice-Take2-no root.fbx   # 12-Hit 4 Speed1 on tenniswoman
     18-Smash-Take1-no root.fbx            # 18-Smash-proxy on tenniswoman
     Blender/tex/{albedo,roughness,normal}.png
 ```
 
-Any clip FBX works as the base mesh — they all carry the skinned mannequin.
-The converter wires albedo + roughness + normal, renames actions to
+Any clip FBX works as the base mesh — they all carry the same skeleton.
+The converter renames actions to
 `idle/jog/serve/forehand/backhand/smash`, and fails if one is missing.
 
-The skinned mesh's material is renamed to `tennisly_body`. That id is a
-contract with `scene/playerKit.ts`, which recolours exactly that material into
-per-side broadcast kits — the racket shares the GLB and keeps its own diffuse.
+For directional locomotion, stage the following additional Motion Cast files
+from the purchased Unity packages:
+
+```text
+players/mocap/directional/
+  male/
+    4-Moving from left to right-Speed2-no root.fbx
+    5-Moving up and down-no root.fbx
+  female/
+    4-Moving from left to right-Speed2-no root.fbx
+    5-Moving up and down-Speed2-no root.fbx
+```
+
+The converter takes separate stride windows from the outward and return legs
+of each capture, keeping the browser's replay coordinates in charge of travel.
+It exports them as `shuffle_left`, `shuffle_right`, `run_forward`, and
+`recover_back`. Leave out the movement directory to keep the
+legacy `jog`-only asset. Keep the FBXs and generated GLBs out of Git.
+
+### Bodies
+
+The capture pack only ships a faceless mannequin. `athlete_body.py` replaces it
+with a dressed MakeHuman athlete fitted to the same skeleton, so every clip and
+contact frame still applies. The racket hand is modelled closed: no clip moves
+the fingers, and `scene/playerRacket.ts` puts the handle where they close.
+
+1. Install the [MPFB](https://static.makehumancommunity.org/mpfb.html) extension in Blender (built with 2.0.18).
+2. Unpack these MakeHuman asset packs into one directory: system assets,
+   shirts 01 and pants 01. They are not in Git.
+3. Pass that directory as the last argument below.
+
+Parts are named `athlete_<part>` and materials `tennisly_<part>`.
+`scene/playerKit.ts` relies on those names to colour each kit and to hide the
+hair and headwear a player isn't wearing. Looks live in `src/lib/player-looks.ts`:
+kit, hair and height only.
+Before adding an asset, read the licence in its `.mhclo` header as well as the
+pack listing. Several say CC0 on the site and AGPL or CC-BY in the file.
+
+A player's face or a sponsor's logo needs permission.
 
 ```bash
 cd apps/web/vendor-assets
-for g in "tennisman:player_male" "tenniswoman:player_female"; do
-  src="${g%%:*}"; out="${g##*:}"
-  /Applications/Blender.app/Contents/MacOS/Blender --background --python convert_players.py -- \
+MAKEHUMAN_ASSETS="$HOME/makehuman-assets"
+for g in "tennisman:male" "tenniswoman:female"; do
+  src="${g%%:*}"; gender="${g##*:}"
+  /Applications/Blender.app/Contents/MacOS/Blender --background --python-exit-code 1 --python convert_players.py -- \
     "$PWD/players/mocap/$src/3-IDLE-no root.fbx" \
     "$PWD/players/mocap/$src" \
     "$PWD/players/mocap/$src/Blender/tex/albedo.png" \
-    "$PWD/../public/models/players/$out.glb"
+    "$PWD/../public/models/players/player_$gender.glb" \
+    "$gender" "$PWD/players/mocap/directional/$gender" "$MAKEHUMAN_ASSETS"
 done
 ```
 
