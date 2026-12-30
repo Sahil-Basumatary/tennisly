@@ -35,11 +35,15 @@ export default async function MatchesIndexPage({ searchParams }: PageProps) {
         <ul className="divide-y divide-hairline border border-hairline bg-white">
           {feed.items.length === 0 ? (
             <li className="px-4 py-10 text-center font-sans text-sm text-muted-foreground">
-              {replays
-                ? "No completed matches on the board right now."
-                : status === "live"
-                  ? "No live matches right now. Check replays for completed tapes."
-                  : "No live-centre matches on the board right now."}
+              {feed.unavailable
+                ? replays
+                  ? "The replay list isn’t loading right now."
+                  : "The scores aren’t coming through right now."
+                : replays
+                  ? "No replays to watch yet."
+                  : status === "live"
+                    ? "Nothing live right now. Check Replays for finished matches."
+                    : "No matches on the board right now."}
             </li>
           ) : (
             feed.items.map((match) => (

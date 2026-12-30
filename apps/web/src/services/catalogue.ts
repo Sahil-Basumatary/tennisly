@@ -47,7 +47,7 @@ import {
 
 /**
  * Live scores strip / live centre feed from match-service.
- * Empty feed when upstream is down — chrome stays up; pages can show an empty board.
+ * The shell can keep rendering when the upstream is down.
  */
 export async function getScoresFeed(uiStatus?: string): Promise<ScoresFeed> {
   try {
@@ -57,7 +57,7 @@ export async function getScoresFeed(uiStatus?: string): Promise<ScoresFeed> {
     if (process.env.NODE_ENV === "development") {
       console.warn("[scores] match-service unavailable", err);
     }
-    return { updatedAt: new Date().toISOString(), items: [] };
+    return { updatedAt: new Date().toISOString(), items: [], unavailable: true };
   }
 }
 
@@ -86,7 +86,7 @@ export async function getMatchCentre(id: string): Promise<MatchCentrePanel | nul
         }),
       ]);
       if (!match) return null;
-      return withMatchCentreHeadshots(toMatchCentrePanel(match, points));
+      return withMatchCentreHeadshots(await withPlayerGenders(toMatchCentrePanel(match, points)));
     }
     const match = await fetchUpstreamMatch(id);
     if (!match) return null;
@@ -96,13 +96,22 @@ export async function getMatchCentre(id: string): Promise<MatchCentrePanel | nul
       }
       return [] as UpstreamMatchPoint[];
     });
-    return withMatchCentreHeadshots(toMatchCentrePanel(match, points));
+    return withMatchCentreHeadshots(await withPlayerGenders(toMatchCentrePanel(match, points)));
   } catch (err) {
     if (process.env.NODE_ENV === "development") {
       console.warn("[match-centre] match-service unavailable", err);
     }
     return null;
   }
+}
+
+async function withPlayerGenders(panel: MatchCentrePanel): Promise<MatchCentrePanel> {
+  const [home, away] = await Promise.all([panel.home, panel.away].map(async (side) => {
+    // The match page still works without it; only the choice of 3D body depends on this lookup.
+    const player = await fetchUpstreamPlayer(side.id).catch(() => null);
+    return player?.gender ? { ...side, gender: player.gender === "FEMALE" ? "female" as const : "male" as const } : side;
+  }));
+  return { ...panel, home: home!, away: away! };
 }
 
 export async function getTournamentBoard(

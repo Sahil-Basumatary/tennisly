@@ -1,3 +1,4 @@
+import type { PlayerGender } from "@/lib/player-looks";
 import type { MatchStatus, ScoreCard } from "@/types/scores";
 import type { Surface } from "@/types/replay";
 
@@ -85,6 +86,15 @@ export type PlayerProfileResult =
   | { status: "missing" }
   | { status: "unavailable" };
 
+export type MatchCentrePlayer = {
+  id: string;
+  name: string;
+  photoUrl?: string | null;
+  gender?: PlayerGender;
+  country: string;
+  seed?: number;
+};
+
 export type MatchCentrePanel = {
   id: string;
   status: MatchStatus;
@@ -92,8 +102,8 @@ export type MatchCentrePanel = {
   round: string;
   court: string;
   surface: Surface;
-  home: { id: string; name: string; photoUrl?: string | null; country: string; seed?: number };
-  away: { id: string; name: string; photoUrl?: string | null; country: string; seed?: number };
+  home: MatchCentrePlayer;
+  away: MatchCentrePlayer;
   score: {
     homeSets: number[];
     awaySets: number[];

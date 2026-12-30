@@ -24,4 +24,5 @@ export type ScoreCard = {
 export type ScoresFeed = {
   updatedAt: string;
   items: ScoreCard[];
+  unavailable?: true;
 };
