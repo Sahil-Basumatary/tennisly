@@ -14,7 +14,7 @@ export function CallStamp({ call, className }: CallStampProps) {
   return (
     <div
       className={cn(
-        "call-stamp-pop pointer-events-none absolute left-1/2 top-[24%]",
+        "call-stamp-pop pointer-events-none absolute left-[14%] top-[38%] sm:left-1/2 sm:top-[17%]",
         className,
       )}
       aria-live="polite"
