@@ -1,6 +1,7 @@
 import { playerCountry, playerShortName, publicPlayerName } from "@/lib/player-directory";
 import { aggregateMatchStats, type UpstreamMatchPoint } from "@/lib/match-stats";
 import { compareMatchesByPriority, matchCircuitRank } from "@/lib/match-order";
+import { gamesFor } from "@/lib/score-snapshot";
 import type { UpstreamMatch, UpstreamMatchPlayer } from "@/types/match-catalogue";
 import { toUiMatchStatus } from "@/types/match-catalogue";
 import type {
@@ -31,22 +32,11 @@ function asNumberArray(value: unknown): number[] {
   return value.map((entry) => Number(entry)).filter((n) => Number.isFinite(n));
 }
 
-function gamesFromPairs(games: unknown, index: 0 | 1): number[] {
-  if (!Array.isArray(games)) return [];
-  const values: number[] = [];
-  for (const pair of games) {
-    if (!Array.isArray(pair) || pair.length < 2) continue;
-    const n = Number(pair[index]);
-    if (Number.isFinite(n)) values.push(n);
-  }
-  return values;
-}
-
 /** ESPN-style set line: games won in each set, including the current set while live. */
 function scoreLine(match: UpstreamMatch, side: "HOME" | "AWAY"): number[] {
   const score = match.currentScore ?? {};
-  const fromPairs = gamesFromPairs(score.games, side === "HOME" ? 0 : 1);
-  if (fromPairs.length > 0) return fromPairs;
+  const games = gamesFor(score.games, side);
+  if (games.length > 0) return games;
   const setsRoot = score.sets;
   let completed: number[] = [];
   if (Array.isArray(setsRoot) && setsRoot[0] && typeof setsRoot[0] === "object" && !Array.isArray(setsRoot[0])) {

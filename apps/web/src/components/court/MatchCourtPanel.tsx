@@ -22,10 +22,10 @@ import { useReducedMotion, useWebGLSupport } from "@/hooks/useClientCapabilities
 import { useReplayDriver } from "@/hooks/useReplayDriver";
 import { useReplayHotkeys } from "@/hooks/useReplayHotkeys";
 import { bounceCallAtTime } from "@/lib/bounce-call";
-import { indexAtOrBefore } from "@/lib/replay-transport";
 import type { PlayerGender } from "@/lib/player-looks";
 import { photoCredits } from "@/lib/player-portraits";
-import { scoreFromSnapshot } from "@/lib/score-snapshot";
+import { completedPointCount } from "@/lib/replay-stats";
+import { scoreDuringTape } from "@/lib/score-snapshot";
 import { formatShotType } from "@/lib/shot-labels";
 import { cn } from "@/lib/utils";
 import { usePlayback } from "@/stores/playback";
@@ -108,6 +108,7 @@ export function MatchCourtPanel({
   const overlays = useReplaySession((s) => s.overlays);
   const toggleOverlay = useReplaySession((s) => s.toggleOverlay);
   const timeSeconds = usePlayback((s) => s.timeSeconds);
+  const durationSeconds = usePlayback((s) => s.durationSeconds);
   const activeShot = shots[activeShotIndex] ?? null;
   const onVizError = useCallback(() => setView("2d"), []);
   const callStamp = useMemo(
@@ -115,9 +116,9 @@ export function MatchCourtPanel({
     [activeShot, activeShotIndex, shotStarts, timeSeconds],
   );
   const tapeScore = useMemo(() => {
-    const pointIndex = pointStarts.length > 0 ? indexAtOrBefore(pointStarts, timeSeconds) : 0;
-    return scoreFromSnapshot(points[pointIndex]?.scoreSnapshot, score, homePlayerId, awayPlayerId);
-  }, [awayPlayerId, homePlayerId, pointStarts, points, score, timeSeconds]);
+    const completed = completedPointCount(pointStarts, timeSeconds, durationSeconds);
+    return scoreDuringTape(points, completed, score, homePlayerId, awayPlayerId);
+  }, [awayPlayerId, durationSeconds, homePlayerId, pointStarts, points, score, timeSeconds]);
   const credits = photoCredits([{ name: homeName, photoUrl: homePhotoUrl }, { name: awayName, photoUrl: awayPhotoUrl }]);
   const use3d = view === "3d" && webgl === true;
   useReplayHotkeys({ enabled: !replayUnavailable && replayStatus === "ready" });

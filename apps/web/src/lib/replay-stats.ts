@@ -1,5 +1,6 @@
 import type { PointSummary } from "@/types/replay";
 import { indexAtOrBefore } from "@/lib/replay-transport";
+import { gamesFor } from "@/lib/score-snapshot";
 
 export type ReplaySideStats = {
   pointsWon: number;
@@ -81,14 +82,9 @@ function totalGamesFromSnapshot(
   snap?: Record<string, unknown>,
 ): { home: number; away: number } | null {
   if (!snap) return null;
-  const games = snap.games;
-  if (!Array.isArray(games) || games.length === 0) return null;
-  let home = 0;
-  let away = 0;
-  for (const set of games) {
-    if (!Array.isArray(set) || set.length < 2) continue;
-    home += Number(set[0]) || 0;
-    away += Number(set[1]) || 0;
-  }
-  return { home, away };
+  const home = gamesFor(snap.games, "HOME");
+  const away = gamesFor(snap.games, "AWAY");
+  if (home.length === 0 && away.length === 0) return null;
+  const total = (line: number[]) => line.reduce((sum, games) => sum + games, 0);
+  return { home: total(home), away: total(away) };
 }

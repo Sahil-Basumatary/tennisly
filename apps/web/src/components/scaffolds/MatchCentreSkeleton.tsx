@@ -21,6 +21,12 @@ const MatchCourtPanel = dynamic(
   },
 );
 
+function scoreLine({ score, status }: MatchCentrePanel, side: "home" | "away"): string {
+  const sets = side === "home" ? score.homeSets : score.awaySets;
+  const games = side === "home" ? score.homeGames : score.awayGames;
+  return (status === "live" ? [...sets, games] : sets).join(" ") || "—";
+}
+
 export function MatchCentreSkeleton({ match }: { match: MatchCentrePanel }) {
   return (
     <main id="main-content" className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
@@ -90,13 +96,13 @@ export function MatchCentreSkeleton({ match }: { match: MatchCentrePanel }) {
             <div className="flex items-center justify-between gap-4 font-sans text-[15px] font-semibold">
               <PlayerName name={match.home.name} photoUrl={match.home.photoUrl} size="md" />
               <span className="shrink-0 font-data tabular-nums tracking-wide">
-                {[...match.score.homeSets, match.score.homeGames].filter((n) => n !== undefined).join(" ") || "—"}
+                {scoreLine(match, "home")}
               </span>
             </div>
             <div className="mt-2 flex items-center justify-between gap-4 font-sans text-[15px] font-semibold">
               <PlayerName name={match.away.name} photoUrl={match.away.photoUrl} size="md" />
               <span className="shrink-0 font-data tabular-nums tracking-wide">
-                {[...match.score.awaySets, match.score.awayGames].filter((n) => n !== undefined).join(" ") || "—"}
+                {scoreLine(match, "away")}
               </span>
             </div>
           </div>

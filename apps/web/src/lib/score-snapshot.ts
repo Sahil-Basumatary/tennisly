@@ -1,3 +1,5 @@
+import type { PointSummary } from "@/types/replay";
+
 export type TapeScore = {
   homeSets: number[];
   awaySets: number[];
@@ -8,15 +10,12 @@ export type TapeScore = {
   server: "HOME" | "AWAY";
 };
 
-function gamesFromPairs(games: unknown, index: 0 | 1): number[] {
+/** The feed groups games by player, not by set: [[7, 2, 3], [6, 6, 6]] is 7-6 2-6 3-6. */
+export function gamesFor(games: unknown, side: "HOME" | "AWAY"): number[] {
   if (!Array.isArray(games)) return [];
-  const values: number[] = [];
-  for (const pair of games) {
-    if (!Array.isArray(pair) || pair.length < 2) continue;
-    const n = Number(pair[index]);
-    if (Number.isFinite(n)) values.push(n);
-  }
-  return values;
+  const line: unknown = games[side === "HOME" ? 0 : 1];
+  if (!Array.isArray(line)) return [];
+  return line.map(Number).filter(Number.isFinite);
 }
 
 function pointLabel(score: Record<string, unknown>, side: "HOME" | "AWAY"): string | null {
@@ -53,8 +52,8 @@ export function scoreFromSnapshot(
   awayPlayerId?: string,
 ): TapeScore {
   if (!snap || typeof snap !== "object") return fallback;
-  const homeLine = gamesFromPairs(snap.games, 0);
-  const awayLine = gamesFromPairs(snap.games, 1);
+  const homeLine = gamesFor(snap.games, "HOME");
+  const awayLine = gamesFor(snap.games, "AWAY");
   const homePoints = pointLabel(snap, "HOME");
   const awayPoints = pointLabel(snap, "AWAY");
   if (homeLine.length === 0 && awayLine.length === 0 && homePoints === null && awayPoints === null) {
@@ -70,4 +69,23 @@ export function scoreFromSnapshot(
     awayPoints: awayPoints ?? fallback.awayPoints,
     server: serverFromSnapshot(snap, fallback.server, homePlayerId, awayPlayerId),
   };
+}
+
+/** Ledger snapshots are taken after a point, so the board holds the previous one until play ends. */
+export function scoreDuringTape(
+  points: PointSummary[],
+  completedCount: number,
+  fallback: TapeScore,
+  homePlayerId?: string,
+  awayPlayerId?: string,
+): TapeScore {
+  const current = points[completedCount];
+  const previous = points[completedCount - 1];
+  const opening = !previous && current?.sequence === 1;
+  const board = opening
+    ? { homeSets: [], awaySets: [], homeGames: 0, awayGames: 0, homePoints: "0", awayPoints: "0", server: fallback.server }
+    : scoreFromSnapshot((previous ?? current)?.scoreSnapshot, fallback, homePlayerId, awayPlayerId);
+  if (current && homePlayerId && current.serverId === homePlayerId) return { ...board, server: "HOME" };
+  if (current && awayPlayerId && current.serverId === awayPlayerId) return { ...board, server: "AWAY" };
+  return board;
 }

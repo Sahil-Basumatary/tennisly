@@ -8,8 +8,8 @@ import { SynthesizedBadge } from "@/components/court/controls/SynthesizedBadge";
 import { TransportBar } from "@/components/court/controls/TransportBar";
 import { useReplayDriver } from "@/hooks/useReplayDriver";
 import { useReplayHotkeys } from "@/hooks/useReplayHotkeys";
-import { indexAtOrBefore } from "@/lib/replay-transport";
-import { scoreFromSnapshot } from "@/lib/score-snapshot";
+import { completedPointCount } from "@/lib/replay-stats";
+import { scoreDuringTape } from "@/lib/score-snapshot";
 import { cn } from "@/lib/utils";
 import type { HomeReplayFeature } from "@/lib/home-replay";
 import { usePlayback } from "@/stores/playback";
@@ -42,6 +42,7 @@ export function HomeLiveReplay({ feature }: HomeLiveReplayProps) {
   const points = useReplaySession((s) => s.points);
   const pointStarts = useReplaySession((s) => s.pointStartTimes);
   const timeSeconds = usePlayback((s) => s.timeSeconds);
+  const durationSeconds = usePlayback((s) => s.durationSeconds);
 
   useEffect(() => {
     if (armed && status === "ready") usePlayback.getState().play();
@@ -57,14 +58,14 @@ export function HomeLiveReplay({ feature }: HomeLiveReplayProps) {
       awayPoints: "0",
       server: "HOME" as const,
     };
-    const pointIndex = pointStarts.length > 0 ? indexAtOrBefore(pointStarts, timeSeconds) : 0;
-    return scoreFromSnapshot(
-      points[pointIndex]?.scoreSnapshot,
+    return scoreDuringTape(
+      points,
+      completedPointCount(pointStarts, timeSeconds, durationSeconds),
       fallback,
       feature?.homePlayerId,
       feature?.awayPlayerId,
     );
-  }, [feature, pointStarts, points, timeSeconds]);
+  }, [durationSeconds, feature, pointStarts, points, timeSeconds]);
 
   const homeName = feature?.homeName ?? "Home";
   const awayName = feature?.awayName ?? "Away";
