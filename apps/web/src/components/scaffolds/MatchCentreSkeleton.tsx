@@ -105,6 +105,8 @@ export function MatchCentreSkeleton({ match }: { match: MatchCentrePanel }) {
             awayName={match.away.name}
             homePhotoUrl={match.home.photoUrl}
             awayPhotoUrl={match.away.photoUrl}
+            homeGender={match.home.gender}
+            awayGender={match.away.gender}
             score={match.score}
             status={match.status}
             matchId={match.id}

@@ -21,7 +21,7 @@ import {
 } from "./cameraPresets";
 import { hasStadiumModel, loadStadium } from "./loadStadium";
 import { ReplayActors } from "./ReplayActors";
-import type { PlayerGender } from "./loadPlayer";
+import type { PlayerGender } from "@/lib/player-looks";
 import { PositioningHeatmaps } from "./PositioningHeatmaps";
 import { ShotOverlays } from "./ShotOverlays";
 import { buildSwingCues } from "./swingCues";
@@ -32,6 +32,8 @@ export type CourtSceneOptions = {
   cameraPreset?: CameraPresetId;
   homeGender?: PlayerGender;
   awayGender?: PlayerGender;
+  homeName?: string;
+  awayName?: string;
   onReady?: () => void;
 };
 
@@ -89,6 +91,8 @@ export class CourtScene {
     this.actors = new ReplayActors(this.scene, {
       homeGender: options.homeGender,
       awayGender: options.awayGender,
+      homeName: options.homeName,
+      awayName: options.awayName,
       shadows: this.lighting.shadows,
     });
 
@@ -148,7 +152,6 @@ export class CourtScene {
     this.engine.runRenderLoop(() => {
       if (this.disposed) return;
       this.bindReplayIfChanged();
-      const dt = Math.min(this.engine.getDeltaTime() / 1000, 0.1);
       const session = useReplaySession.getState();
       const overlayKey =
         `${session.overlays.arcs}|${session.overlays.landings}|${session.overlays.serveBox}|` +
@@ -162,7 +165,7 @@ export class CourtScene {
         const playback = usePlayback.getState();
         const framePose = interpolateAtTime(this.frames, playback.timeSeconds);
         if (framePose) {
-          this.actors.apply(framePose, dt, playback.playing ? playback.speed : 0);
+          this.actors.apply(framePose, playback.seekRevision);
           if (framePose.shotIndex !== this.lastShotIndex) {
             this.lastShotIndex = framePose.shotIndex;
             this.overlays?.setActiveShot(framePose.shotIndex);
@@ -199,20 +202,14 @@ export class CourtScene {
     this.lastShotIndex = -1;
     this.lastOverlayKey = "";
     if (session.shots.length === 0 && session.frames.length === 0) {
-      this.actors?.setSwingCues([]);
+      this.actors?.setReplay([], []);
       return;
     }
     this.overlays = session.shots.length > 0 ? new ShotOverlays(this.scene, session.shots) : null;
     this.heatmaps =
       session.frames.length > 0 ? new PositioningHeatmaps(this.scene, session.frames) : null;
     this.heatmaps?.setVisibility(session.overlays);
-    this.actors?.setSwingCues(buildSwingCues(session.frames, session.shots));
-    const first = interpolateAtTime(this.frames, usePlayback.getState().timeSeconds);
-    if (first) {
-      this.actors?.apply(first);
-      this.overlays?.setActiveShot(first.shotIndex);
-      this.lastShotIndex = first.shotIndex;
-    }
+    this.actors?.setReplay(session.frames, buildSwingCues(session.frames, session.shots));
   }
 
   setCameraPreset(preset: CameraPresetId, animate = true): void {

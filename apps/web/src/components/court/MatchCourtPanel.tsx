@@ -12,6 +12,7 @@ import {
 import { CourtReplay2D } from "@/components/court/CourtReplay2D";
 import { CallStamp } from "@/components/court/controls/CallStamp";
 import { OverlayChipGroup } from "@/components/court/controls/OverlayChipGroup";
+import { PlayerCards } from "@/components/court/controls/PlayerCards";
 import { ReplayStatsOverlay } from "@/components/court/controls/ReplayStatsOverlay";
 import { ScoreBug } from "@/components/court/controls/ScoreBug";
 import { SegmentedControl } from "@/components/court/controls/SegmentedControl";
@@ -22,6 +23,8 @@ import { useReplayDriver } from "@/hooks/useReplayDriver";
 import { useReplayHotkeys } from "@/hooks/useReplayHotkeys";
 import { bounceCallAtTime } from "@/lib/bounce-call";
 import { indexAtOrBefore } from "@/lib/replay-transport";
+import type { PlayerGender } from "@/lib/player-looks";
+import { photoCredits } from "@/lib/player-portraits";
 import { scoreFromSnapshot } from "@/lib/score-snapshot";
 import { formatShotType } from "@/lib/shot-labels";
 import { cn } from "@/lib/utils";
@@ -58,6 +61,8 @@ type MatchCourtPanelProps = {
   awayName: string;
   homePhotoUrl?: string | null;
   awayPhotoUrl?: string | null;
+  homeGender?: PlayerGender;
+  awayGender?: PlayerGender;
   score: MatchCentrePanel["score"];
   status: MatchCentrePanel["status"];
   surface?: Surface;
@@ -72,6 +77,8 @@ export function MatchCourtPanel({
   awayName,
   homePhotoUrl,
   awayPhotoUrl,
+  homeGender,
+  awayGender,
   score,
   status,
   surface = "GRASS",
@@ -110,6 +117,7 @@ export function MatchCourtPanel({
     const pointIndex = pointStarts.length > 0 ? indexAtOrBefore(pointStarts, timeSeconds) : 0;
     return scoreFromSnapshot(points[pointIndex]?.scoreSnapshot, score, homePlayerId, awayPlayerId);
   }, [awayPlayerId, homePlayerId, pointStarts, points, score, timeSeconds]);
+  const credits = photoCredits([{ name: homeName, photoUrl: homePhotoUrl }, { name: awayName, photoUrl: awayPhotoUrl }]);
   const use3d = view === "3d" && webgl === true;
   useReplayHotkeys({ enabled: !replayUnavailable && replayStatus === "ready" });
 
@@ -138,6 +146,10 @@ export function MatchCourtPanel({
           <CourtViz
             surface={surface}
             cameraPreset={cameraPreset}
+            homeGender={homeGender}
+            awayGender={awayGender}
+            homeName={homeName}
+            awayName={awayName}
             animatePresets={!reducedMotion}
             className="min-h-[280px] h-full w-full aspect-video lg:aspect-auto lg:min-h-[420px]"
             label={liveText}
@@ -225,6 +237,12 @@ export function MatchCourtPanel({
             {callStamp ? (
               <CallStamp key={`${activeShotIndex}-${callStamp}`} call={callStamp} />
             ) : null}
+            {use3d ? (
+              <PlayerCards
+                home={{ name: homeName, photoUrl: homePhotoUrl }}
+                away={{ name: awayName, photoUrl: awayPhotoUrl }}
+              />
+            ) : null}
             <TransportBar />
             {activeShot ? (
               <aside className="pointer-events-none absolute right-2 top-14 border-l-2 border-primary bg-black/75 px-2.5 py-1.5 text-white backdrop-blur-sm">
@@ -245,6 +263,7 @@ export function MatchCourtPanel({
       <div className="flex items-center justify-between gap-3 border-t border-hairline px-3 py-2">
         <p className="font-sans text-[11px] text-muted-foreground">
           The score is real. The court view is an estimate.
+          {credits ? ` ${credits}` : ""}
         </p>
         {webgl === true && view === "2d" ? (
           <button

@@ -1,11 +1,13 @@
-import type { ReplayFrame, ShotSummary, ShotType } from "@/types/replay";
+import type { ReplayFrame, ShotSummary, ShotType, Vector3 } from "@/types/replay";
 import type { SwingClip } from "./PlayerAnimator";
 
 export type SwingCue = {
+  pointSequence: number;
   /** Replay time the ball is struck. */
   timeSeconds: number;
   clip: SwingClip;
   side: "home" | "away";
+  contact: Vector3;
 };
 
 /**
@@ -25,9 +27,11 @@ export function buildSwingCues(frames: ReplayFrame[], shots: ShotSummary[]): Swi
     const timeSeconds = contactTime.get(shot.shotIndex);
     if (timeSeconds === undefined) continue;
     cues.push({
+      pointSequence: shot.pointSequence,
       timeSeconds,
       clip: shotTypeToClip(shot.shotType),
       side: shot.hitter === "HOME" ? "home" : "away",
+      contact: shot.contact,
     });
   }
   return cues.sort((a, b) => a.timeSeconds - b.timeSeconds);

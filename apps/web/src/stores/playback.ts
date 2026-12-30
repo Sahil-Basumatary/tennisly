@@ -6,6 +6,7 @@ export type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number];
 type PlaybackState = {
   playing: boolean;
   timeSeconds: number;
+  seekRevision: number;
   durationSeconds: number;
   speed: PlaybackSpeed;
   loop: boolean;
@@ -25,6 +26,7 @@ type PlaybackState = {
 export const usePlayback = create<PlaybackState>((set, get) => ({
   playing: false,
   timeSeconds: 0,
+  seekRevision: 0,
   durationSeconds: 0,
   speed: 1,
   loop: true,
@@ -34,11 +36,16 @@ export const usePlayback = create<PlaybackState>((set, get) => ({
   seek: (timeSeconds) => {
     const { durationSeconds } = get();
     const clamped = Math.max(0, Math.min(durationSeconds, timeSeconds));
-    set({ timeSeconds: clamped });
+    set((state) => ({ timeSeconds: clamped, seekRevision: state.seekRevision + 1 }));
   },
   setSpeed: (speed) => set({ speed }),
   setLoop: (loop) => set({ loop }),
-  setDuration: (durationSeconds) => set({ durationSeconds, timeSeconds: 0, playing: false }),
+  setDuration: (durationSeconds) => set((state) => ({
+    durationSeconds,
+    timeSeconds: 0,
+    playing: false,
+    seekRevision: state.seekRevision + 1,
+  })),
   extendDuration: (durationSeconds) =>
     set((s) => ({
       durationSeconds: Math.max(0, durationSeconds),

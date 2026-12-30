@@ -5,13 +5,15 @@ import type { Surface } from "@/types/replay";
 import { cn } from "@/lib/utils";
 import type { CameraPresetId } from "./scene/cameraPresets";
 import type { CourtScene } from "./scene/CourtScene";
-import type { PlayerGender } from "./scene/loadPlayer";
+import type { PlayerGender } from "@/lib/player-looks";
 
 type CourtVizProps = {
   surface?: Surface;
   cameraPreset?: CameraPresetId;
   homeGender?: PlayerGender;
   awayGender?: PlayerGender;
+  homeName?: string;
+  awayName?: string;
   animatePresets?: boolean;
   className?: string;
   label?: string;
@@ -23,6 +25,8 @@ export function CourtViz({
   cameraPreset = "tv",
   homeGender = "male",
   awayGender = "male",
+  homeName,
+  awayName,
   animatePresets = true,
   className,
   label = "3D court visualization",
@@ -55,6 +59,8 @@ export function CourtViz({
           cameraPreset: cameraPresetRef.current,
           homeGender,
           awayGender,
+          homeName,
+          awayName,
         });
         sceneRef.current = instance;
         setReady(true);
@@ -76,7 +82,7 @@ export function CourtViz({
       sceneRef.current = null;
       setReady(false);
     };
-  }, [surface, homeGender, awayGender]);
+  }, [surface, homeGender, awayGender, homeName, awayName]);
 
   useEffect(() => {
     if (!ready || !sceneRef.current) return;
