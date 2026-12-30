@@ -1,3 +1,4 @@
+import { modelUrl } from "@/lib/model-assets";
 import {
   type AbstractMesh,
   type AnimationGroup,
@@ -35,8 +36,8 @@ export type LoadedPlayer = {
 };
 
 const MODEL_URLS: Record<PlayerGender, string> = {
-  male: "/models/players/player_male.glb",
-  female: "/models/players/player_female.glb",
+  male: modelUrl("players/player_male.glb"),
+  female: modelUrl("players/player_female.glb"),
 };
 
 const TARGET_HEIGHT_METRES: Record<PlayerGender, number> = {

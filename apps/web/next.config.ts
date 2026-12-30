@@ -6,6 +6,9 @@ const extraConnectSrc = (process.env.CSP_CONNECT_SRC_EXTRA ?? "")
   .filter(Boolean)
   .join(" ");
 
+const modelsUrl = process.env.NEXT_PUBLIC_MODELS_URL ?? "";
+const modelsOrigin = modelsUrl.startsWith("https://") ? new URL(modelsUrl).origin : "";
+
 // Production Clerk serves clerk-js from the FAPI satellite, not *.clerk.com.
 const clerkSatellite = "https://clerk.tennisly.tv https://accounts.tennisly.tv";
 
@@ -22,6 +25,7 @@ const contentSecurityPolicy = [
     clerkSatellite,
     "http://localhost:*",
     "ws://localhost:*",
+    modelsOrigin,
     extraConnectSrc,
   ]
     .filter(Boolean)

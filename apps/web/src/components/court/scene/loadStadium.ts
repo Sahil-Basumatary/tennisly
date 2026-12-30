@@ -3,20 +3,24 @@ import {
   DOUBLES_HALF_WIDTH_METRES,
   FULL_LENGTH_METRES,
 } from "@/lib/court-geometry";
+import { MESHOPT_DECODER_URL, modelUrl } from "@/lib/model-assets";
 import {
   type AbstractMesh,
   ImportMeshAsync,
   Mesh,
+  MeshoptCompression,
   type Scene,
   Vector3,
 } from "@babylonjs/core";
 import "@babylonjs/loaders/glTF";
 
+MeshoptCompression.Configuration.decoder.url = MESHOPT_DECODER_URL;
+
 const MODEL_URLS: Record<Surface, string> = {
-  GRASS: "/models/stadium_grass.glb",
+  GRASS: modelUrl("stadium_grass.glb"),
   // Clay reuses the indoor bowl; our clay PBR mesh replaces the model's blue court
-  CLAY: "/models/stadium_hard.glb",
-  HARD: "/models/stadium_hard.glb",
+  CLAY: modelUrl("stadium_hard.glb"),
+  HARD: modelUrl("stadium_hard.glb"),
 };
 
 const REGULATION_RATIO = FULL_LENGTH_METRES / (DOUBLES_HALF_WIDTH_METRES * 2);

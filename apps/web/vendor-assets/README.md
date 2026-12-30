@@ -23,6 +23,19 @@ Convert Wimbledon with:
   "$PWD/../public/models/stadium_grass.glb"
 ```
 
+Shrink both stadiums before serving them (the indoor bowl goes from 211 MB to
+21 MB) and swap the vendor's placeholder boards for ours:
+
+```bash
+npm install --no-save --no-package-lock @gltf-transform/core@4 \
+  @gltf-transform/extensions@4 @gltf-transform/functions@4 meshoptimizer sharp
+node optimise_stadium.mjs indoor/tennisstadiumv4.glb ../public/models/stadium_hard.glb
+```
+
+Production serves the same folder from object storage. Set
+`NEXT_PUBLIC_MODELS_URL` to its public HTTPS address and allow `GET` and `HEAD`
+from the site's origin; until the files are reachable, match pages stay in 2D.
+
 Runtime (also gitignored):
 
 ```

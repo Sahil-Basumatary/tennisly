@@ -9,6 +9,12 @@
 | Ground027 PBR set | [ambientCG](https://ambientcg.com/view?id=Ground027) | `public/textures/court/clay_*.jpg` |
 | Asphalt012 PBR set | [ambientCG](https://ambientcg.com/view?id=Asphalt012) | `public/textures/court/hard_*.jpg` |
 
+## Committed (MIT)
+
+| Asset | Source | Files |
+| --- | --- | --- |
+| meshoptimizer decoder | [zeux/meshoptimizer](https://github.com/zeux/meshoptimizer) 1.3.0 | `public/vendor/meshopt_decoder.js` |
+
 ## Licensed, not committed
 
 Stadium models are purchased under royalty-free licenses that permit commercial
@@ -20,7 +26,7 @@ for the expected layout.
 | Surface | Source | Runtime file | Notes |
 | --- | --- | --- | --- |
 | GRASS | CGTrader Wimbledon Centre Court (FBX + textures) | `public/models/stadium_grass.glb` | Converted via `vendor-assets/convert_wimbledon.py` |
-| HARD | Fab Indoor Tennis Stadium (GLB) | `public/models/stadium_hard.glb` | Copied as-is |
+| HARD | Fab Indoor Tennis Stadium (GLB) | `public/models/stadium_hard.glb` | Shrunk and rebranded via `vendor-assets/optimise_stadium.mjs` |
 | CLAY | Same as HARD | `public/models/stadium_hard.glb` | Indoor bowl + our clay PBR court mesh |
 
 ### Players (Option 1 characters + Option 2 Motion Cast mocap)
