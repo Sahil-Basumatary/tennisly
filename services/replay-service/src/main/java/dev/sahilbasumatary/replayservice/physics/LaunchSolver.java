@@ -15,6 +15,9 @@ public class LaunchSolver {
 
     private static final Vector3 UP = new Vector3(0, 0, 1);
     private static final double MIN_ELEVATION = Math.toRadians(2.0);
+    // A hard serve only lands in the box if it leaves the racket below horizontal.
+    private static final double MIN_OVERHEAD_ELEVATION = Math.toRadians(-14.0);
+    private static final double OVERHEAD_CONTACT_METRES = 1.5;
     private static final double MAX_ELEVATION = Math.toRadians(75.0);
     private static final double LOW_ARC_MAX = Math.toRadians(44.0);
     private static final double HIGH_ARC_MIN = Math.toRadians(36.0);
@@ -76,7 +79,7 @@ public class LaunchSolver {
         Vector3 spin = spinVector(spinRate, horizontalDirection, spinType);
         final int probeBudget = Math.max(6, Math.min(maxIterations, 16));
 
-        double lowBound = highArc ? HIGH_ARC_MIN : MIN_ELEVATION;
+        double lowBound = highArc ? HIGH_ARC_MIN : lowArcMin(launchPoint);
         double highBound = highArc ? MAX_ELEVATION : LOW_ARC_MAX;
         double guess =
                 clamp(
@@ -340,6 +343,10 @@ public class LaunchSolver {
 
     private static Probe maxRange(Probe left, Probe right) {
         return left.range >= right.range ? left : right;
+    }
+
+    private static double lowArcMin(Vector3 launchPoint) {
+        return launchPoint.z() > OVERHEAD_CONTACT_METRES ? MIN_OVERHEAD_ELEVATION : MIN_ELEVATION;
     }
 
     private static double clamp(double value, double min, double max) {

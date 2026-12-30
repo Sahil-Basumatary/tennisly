@@ -20,7 +20,6 @@ public final class CourtGeometry {
     public static final double DRAG_COEFFICIENT = 0.55;
 
     public static final double GROUNDSTROKE_CONTACT_HEIGHT_METRES = 0.95;
-    public static final double VOLLEY_CONTACT_HEIGHT_METRES = 1.15;
     public static final double SERVE_CONTACT_HEIGHT_METRES = 2.65;
 
     private CourtGeometry() {}
