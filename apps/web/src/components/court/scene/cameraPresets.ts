@@ -17,13 +17,13 @@ export const CAMERA_PRESETS: Record<CameraPresetId, CameraPose> = {
   tv: {
     alpha: Math.PI / 2,
     beta: 1.1,
-    radius: HALF_LENGTH_METRES * 2.2,
-    target: new Vector3(0, 0.2, 0),
+    radius: HALF_LENGTH_METRES * 2.4,
+    target: new Vector3(0, 0.2, 1.5),
   },
   baseline: {
     alpha: Math.PI / 2,
     beta: 1.28,
-    radius: HALF_LENGTH_METRES * 1.65,
+    radius: HALF_LENGTH_METRES * 2.05,
     target: new Vector3(0, 0.9, 2),
   },
   birdsEye: {
