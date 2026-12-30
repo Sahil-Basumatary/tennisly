@@ -11,6 +11,7 @@ export type ShotPath = {
 export function buildShotPaths(frames: ReplayFrame[], shots: ShotSummary[]): Map<number, ShotPath> {
   const flights = new Map<number, ReplayFrame[]>();
   for (const frame of frames) {
+    if (frame.leadIn) continue;
     const flight = flights.get(frame.shotIndex);
     if (flight) flight.push(frame);
     else flights.set(frame.shotIndex, [frame]);

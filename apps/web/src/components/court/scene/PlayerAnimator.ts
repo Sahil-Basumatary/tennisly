@@ -1,4 +1,5 @@
 import type { AnimationGroup } from "@babylonjs/core";
+import { SERVE_LEAD_SECONDS } from "@/lib/serve-toss";
 import type { PlayerGender } from "@/lib/player-looks";
 import type { PlayerClip } from "./loadPlayer";
 import { isMovementClip, STRIDE_SPEED_MPS, type MovementClip } from "./playerLocomotion";
@@ -7,8 +8,12 @@ export type { SwingClip } from "./playerStroke";
 
 /** Rally shots land roughly a second apart, so only the stroke either side of
  *  contact fits — the clips themselves are 3-5s of mostly idle padding. */
-export const SWING_LEAD_SECONDS = 0.85;
+const SWING_LEAD_SECONDS = 0.85;
 export const SWING_FOLLOW_SECONDS = 0.75;
+
+export function swingLead(clip: SwingClip): number {
+  return clip === "serve" ? SERVE_LEAD_SECONDS : SWING_LEAD_SECONDS;
+}
 
 const FADE_SECONDS = 0.24;
 /** Arms travel far between a stroke and a run, so this blend needs longer than a change of stride. */
@@ -158,8 +163,8 @@ function clipFps(group: AnimationGroup): number {
   return group.targetedAnimations[0]?.animation.framePerSecond ?? 60;
 }
 
-export function strokeBlend({ secondsFromContact }: SwingPhase): number {
-  const window = secondsFromContact < 0 ? SWING_LEAD_SECONDS : SWING_FOLLOW_SECONDS;
+export function strokeBlend({ clip, secondsFromContact }: SwingPhase): number {
+  const window = secondsFromContact < 0 ? swingLead(clip) : SWING_FOLLOW_SECONDS;
   const t = clamp((window - Math.abs(secondsFromContact)) / STROKE_FADE_SECONDS, 0, 1);
   return t * t * (3 - 2 * t);
 }

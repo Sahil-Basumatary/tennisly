@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { indexPointStartTimes, indexShotStartTimes } from "@/lib/replay-index";
+import { indexPointStartTimes, indexShotContactTimes, indexShotStartTimes } from "@/lib/replay-index";
 import {
   appendPointToTape,
   prepareHydratedTape,
@@ -25,6 +25,8 @@ type ReplaySessionState = {
   points: PointSummary[];
   /** First-frame clock time for each shotIndex, for transport stepping. */
   shotStartTimes: number[];
+  /** Clock time each shotIndex is struck. */
+  shotContactTimes: number[];
   /** First-frame clock time per point (aligned to `points` order). */
   pointStartTimes: number[];
   activeShotIndex: number;
@@ -56,6 +58,7 @@ function applyTape(tape: ReplayTape) {
     shots: tape.shots,
     points: tape.points,
     shotStartTimes: indexShotStartTimes(tape.frames),
+    shotContactTimes: indexShotContactTimes(tape.frames),
     pointStartTimes: indexPointStartTimes(tape.frames, tape.points),
   };
 }
@@ -65,6 +68,7 @@ export const useReplaySession = create<ReplaySessionState>((set, get) => ({
   shots: [],
   points: [],
   shotStartTimes: [],
+  shotContactTimes: [],
   pointStartTimes: [],
   activeShotIndex: 0,
   overlays: { ...DEFAULT_OVERLAYS },
@@ -109,6 +113,7 @@ export const useReplaySession = create<ReplaySessionState>((set, get) => ({
       shots: [],
       points: [],
       shotStartTimes: [],
+      shotContactTimes: [],
       pointStartTimes: [],
       activeShotIndex: 0,
       overlays: { ...DEFAULT_OVERLAYS },

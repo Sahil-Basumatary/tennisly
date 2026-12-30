@@ -56,13 +56,15 @@ const SQUARE_BLEND_SECONDS = 0.4;
 export class RallyMotionPlan {
   readonly startSeconds: number;
   readonly endSeconds: number;
+  private readonly servedAt: number;
   private readonly waypoints: Waypoint[];
   private readonly feet: readonly [FootTrack, FootTrack];
 
   constructor(private readonly input: RallyPlanInput) {
     this.startSeconds = input.start.timeSeconds;
     this.endSeconds = input.endSeconds;
-    this.waypoints = planWaypoints(input);
+    this.servedAt = Math.min(input.strikes[0]?.timeSeconds ?? Infinity, input.opponentContacts[0] ?? Infinity);
+    this.waypoints = planWaypoints(input, this.servedAt);
     this.feet = this.planFeet();
   }
 
@@ -156,7 +158,9 @@ export class RallyMotionPlan {
     const side = foot === 0 ? -1 : 1;
     const running = Math.min(1, this.speedAt(timeSeconds) / TURN_FULL_MPS);
     const across = side * (READY_HALF_WIDTH + (RUNNING_HALF_WIDTH - READY_HALF_WIDTH) * running);
-    const strike = this.input.strikes.find((s) => Math.abs(s.timeSeconds - timeSeconds) < STRIKE_STANCE_SECONDS);
+    const strike = this.input.strikes.find((s) => Math.abs(s.timeSeconds - timeSeconds) < STRIKE_STANCE_SECONDS ||
+      // A server sets the feet once and leaves them there through the toss.
+      (s.timeSeconds === this.servedAt && timeSeconds < s.timeSeconds));
     const along = strike?.lead === undefined ? 0
       : (strike.lead === foot ? 1 : -1) * STRIKE_STAGGER_METRES * (1 - running);
     return {
@@ -212,13 +216,15 @@ export class RallyMotionPlan {
   }
 }
 
-function planWaypoints(input: RallyPlanInput): Waypoint[] {
+function planWaypoints(input: RallyPlanInput, servedAt: number): Waypoint[] {
   const { start, endSeconds, strikes, opponentContacts, recovery, finish } = input;
   const opening = strikes[0];
+  const play = Number.isFinite(servedAt) ? Math.max(start.timeSeconds, servedAt) : start.timeSeconds;
   // The engine parks every returner on the centre mark; a real one lines up within reach of the serve.
   const ready = opening
-    ? within(start, opening, reachable(opening.timeSeconds - start.timeSeconds) * OPENING_REACH_SHARE) : start;
+    ? within(start, opening, reachable(opening.timeSeconds - play) * OPENING_REACH_SHARE) : start;
   const points: Waypoint[] = [{ x: ready.x, z: ready.z, timeSeconds: start.timeSeconds }];
+  if (play > start.timeSeconds) points.push({ x: ready.x, z: ready.z, timeSeconds: play });
   for (let i = 0; i <= strikes.length; i++) {
     const previous = points[points.length - 1]!;
     const strike = strikes[i];

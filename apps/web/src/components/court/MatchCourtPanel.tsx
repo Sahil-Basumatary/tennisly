@@ -110,17 +110,17 @@ export function MatchCourtPanel({
   const shots = useReplaySession((s) => s.shots);
   const points = useReplaySession((s) => s.points);
   const activeShotIndex = useReplaySession((s) => s.activeShotIndex);
-  const shotStarts = useReplaySession((s) => s.shotStartTimes);
+  const shotContacts = useReplaySession((s) => s.shotContactTimes);
   const pointStarts = useReplaySession((s) => s.pointStartTimes);
   const overlays = useReplaySession((s) => s.overlays);
   const toggleOverlay = useReplaySession((s) => s.toggleOverlay);
   const timeSeconds = usePlayback((s) => s.timeSeconds);
   const durationSeconds = usePlayback((s) => s.durationSeconds);
-  const activeShot = shots[activeShotIndex] ?? null;
+  const activeShot = timeSeconds >= (shotContacts[activeShotIndex] ?? 0) ? shots[activeShotIndex] ?? null : null;
   const onVizError = useCallback(() => setView("2d"), []);
   const callStamp = useMemo(
-    () => bounceCallAtTime(activeShot, timeSeconds, shotStarts[activeShotIndex] ?? 0),
-    [activeShot, activeShotIndex, shotStarts, timeSeconds],
+    () => bounceCallAtTime(activeShot, timeSeconds, shotContacts[activeShotIndex] ?? 0),
+    [activeShot, activeShotIndex, shotContacts, timeSeconds],
   );
   const tapeScore = useMemo(() => {
     const completed = completedPointCount(pointStarts, timeSeconds, durationSeconds);

@@ -1,5 +1,6 @@
 import { BALL_RADIUS_METRES } from "@/lib/court-geometry";
-import { toBabylon, type InterpolatedPose } from "@/lib/replay-space";
+import { tossAt } from "@/lib/serve-toss";
+import { fromBabylon, toBabylon, type BabylonVec3, type InterpolatedPose } from "@/lib/replay-space";
 import {
   Color3,
   DynamicTexture,
@@ -21,9 +22,10 @@ import type { FootIndex, RallyMotionPlan } from "./playerMotionPlan";
 import {
   PlayerAnimator,
   SWING_FOLLOW_SECONDS,
-  SWING_LEAD_SECONDS,
+  swingLead,
   type SwingPhase,
 } from "./PlayerAnimator";
+import { ballInHand, TOSS_SECONDS } from "./playerStroke";
 import { RallyPlans } from "./rallyPlans";
 import type { SwingCue } from "./swingCues";
 import type { ReplayFrame } from "@/types/replay";
@@ -39,6 +41,7 @@ type Athlete = {
   contactShadows: Mesh[];
   swing: ActiveSwing | null;
   plan: RallyMotionPlan | null;
+  tossSeconds: number;
 };
 
 /** Knees stay bent between shots; the mocap hips sit too high for planted shoes. */
@@ -47,6 +50,9 @@ const STRIDE_BOB = 0.2;
 const STROKE_READ_SECONDS = 1.3;
 const MAX_STRIKE_CROUCH_METRES = 0.28;
 const MAX_CROUCH_METRES = 0.36;
+/** Servers leave the court to meet a ball the standing reach cannot. */
+const MAX_LEAP_METRES = 0.25;
+const LEAP_TOE_POINT = 3;
 /** Lift below which a shoe starts to take the body's weight. */
 const WEIGHT_TRANSFER_METRES = 0.12;
 /** Lift at which a shoe stops darkening the court beneath it. */
@@ -75,6 +81,8 @@ export class ReplayActors {
   private cues: SwingCue[] = [];
   private frames: ReplayFrame[] = [];
   private plans: RallyPlans | null = null;
+  private ballPlaced = false;
+  private tossing = false;
   private ready = false;
   private disposed = false;
   private readonly homeGender: PlayerGender;
@@ -185,15 +193,8 @@ export class ReplayActors {
   }
 
   apply(pose: InterpolatedPose, seekRevision: number): void {
-    const ball = toBabylon(pose.ball);
-    this.ball.position.set(ball.x, ball.y, ball.z);
-    this.ballShadow.position.set(ball.x, 0.012, ball.z);
-    // Contact shadows tighten and darken as the ball nears the surface.
-    const height = Math.max(0, ball.y);
-    this.ballShadow.scaling.setAll(0.55 + Math.min(height, 6) * 0.14);
-    this.ballShadow.visibility = Math.max(0.12, 0.75 - height * 0.09);
-    this.trail.update(this.ball.position);
-
+    this.placeBall(toBabylon(pose.ball));
+    this.tossing = Boolean(this.frames[pose.frameIndex]?.leadIn);
     const [home, away] = this.athletes;
     if (!this.ready || !home || !away) return;
     this.plans ??= new RallyPlans(this.frames, this.cues, {
@@ -237,9 +238,43 @@ export class ReplayActors {
   }
 
   private readonly alignPlayers = (): void => {
-    if (!this.ready) return;
-    for (const athlete of this.athletes) this.alignPlayer(athlete);
+    if (this.ready) {
+      for (const athlete of this.athletes) {
+        this.alignPlayer(athlete);
+        this.holdBall(athlete);
+      }
+    }
+    // The hand settles the ball last, and the trail must not see where it was before that.
+    if (this.tossing) this.trail.reset();
+    else if (this.ballPlaced) this.trail.update(this.ball.position);
   };
+
+  private placeBall({ x, y, z }: BabylonVec3): void {
+    this.ballPlaced = true;
+    this.ball.position.set(x, y, z);
+    this.ballShadow.position.set(x, 0.012, z);
+    // Contact shadows tighten and darken as the ball nears the surface.
+    const height = Math.max(0, y);
+    this.ballShadow.scaling.setAll(0.55 + Math.min(height, 6) * 0.14);
+    this.ballShadow.visibility = Math.max(0.12, 0.75 - height * 0.09);
+  }
+
+  private holdBall({ player, swing, tossSeconds, plan }: Athlete): void {
+    const { tossHand, strokes, root } = player;
+    const release = strokes.serve?.release;
+    if (!plan || swing?.clip !== "serve" || swing.secondsFromContact >= 0 || !tossHand || !release) return;
+    const toContact = -swing.secondsFromContact;
+    const held = ballInHand(tossHand);
+    if (toContact >= tossSeconds) {
+      this.placeBall(held);
+      return;
+    }
+    // Measured from the clip rather than the live hand, so scrubbing into the toss lands on the same arc.
+    root.computeWorldMatrix(true);
+    const from = Vector3.TransformCoordinates(release, root.getWorldMatrix());
+    from.y = release.y + player.footOffsetY - READY_CROUCH_METRES;
+    this.placeBall(toBabylon(tossAt(fromBabylon(from), swing.contact, tossSeconds, toContact)));
+  }
 
   private alignPlayer({ player, legs, tilt, swing, plan, contactShadows }: Athlete): void {
     if (!plan || !player.root.isEnabled()) return;
@@ -252,18 +287,23 @@ export class ReplayActors {
       const excess = profile.strings.y + player.footOffsetY - swing.contact.z;
       root.position.y -= Math.max(0, Math.min(MAX_STRIKE_CROUCH_METRES, excess)) * weight;
     }
+    const leap = profile && swing?.clip === "serve"
+      ? Math.max(0, Math.min(MAX_LEAP_METRES, swing.contact.z - profile.strings.y - player.footOffsetY)) : 0;
+    root.position.y += leap * weight;
     const feet = legs.map((_, i) => plan.footAt(i as FootIndex, this.timeSeconds));
     // Hips sink as they pass over the supporting leg; held level, even perfect footwork looks like gliding.
     root.position.y -= STRIDE_BOB * Math.max(0, ...feet.map((foot) => foot.lift));
     const crouch = player.footOffsetY - root.position.y;
     // An airborne shoe can trail out of reach, so it pulls on the hips only as it nears the court.
     const drop = Math.max(0, ...legs.map((leg, i) => leg.requiredDrop(feet[i]!) * weightOn(feet[i]!.lift)));
-    root.position.y -= Math.min(drop, Math.max(0, MAX_CROUCH_METRES - crouch));
+    // Once the legs are straight the shoes have to leave the court for the hips to keep rising.
+    const airborne = leap > 0 ? Math.min(drop, MAX_LEAP_METRES * weight) : 0;
+    root.position.y -= Math.min(drop - airborne, Math.max(0, MAX_CROUCH_METRES - crouch));
     if (profile && swing && player.spine && weight > 0) {
       // Aim from the contact pose, not the live one, or the body chases the racket through its follow-through.
       Vector3.TransformCoordinatesToRef(profile.strings, root.computeWorldMatrix(true), this.stringsWorld);
       // Past contact the aim sinks with the hips. Held at ball height, an upright serve lurches to keep reaching it.
-      const contactY = player.footOffsetY
+      const contactY = player.footOffsetY + leap
         - Math.max(0, Math.min(MAX_STRIKE_CROUCH_METRES, profile.strings.y + player.footOffsetY - swing.contact.z));
       const sunk = (contactY - root.position.y) * (1 - weight ** 6);
       tilt.apply(player.spine, this.stringsWorld, swing.contact.z - sunk, weight);
@@ -271,7 +311,9 @@ export class ReplayActors {
       root.position.subtractInPlace(tilt.shift);
     }
     for (const [i, leg] of legs.entries()) {
-      const foot = feet[i]!;
+      const ground = feet[i]!;
+      const foot = airborne > 0
+        ? { ...ground, lift: ground.lift + airborne, pitch: ground.pitch + airborne * LEAP_TOE_POINT } : ground;
       leg.place(foot);
       const shadow = contactShadows[i]!;
       shadow.position.set(foot.x + Math.sin(foot.yaw) * 0.07, 0.012, foot.z + Math.cos(foot.yaw) * 0.07);
@@ -294,10 +336,10 @@ export class ReplayActors {
     let best: ActiveSwing | null = null;
     let bestDistance = Infinity;
     for (const cue of this.cues) {
-      if (cue.timeSeconds > timeSeconds + SWING_LEAD_SECONDS) break;
+      if (cue.timeSeconds > timeSeconds + swingLead("serve")) break;
       if (cue.side !== side || cue.pointSequence !== pointSequence) continue;
       const offset = timeSeconds - cue.timeSeconds;
-      if (offset < -SWING_LEAD_SECONDS || offset > SWING_FOLLOW_SECONDS) continue;
+      if (offset < -swingLead(cue.clip) || offset > SWING_FOLLOW_SECONDS) continue;
       const distance = Math.abs(offset);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -335,6 +377,7 @@ function createAthlete(
     contactShadows,
     swing: null,
     plan: null,
+    tossSeconds: TOSS_SECONDS[gender],
   };
 }
 

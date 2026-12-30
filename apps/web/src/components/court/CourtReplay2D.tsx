@@ -182,7 +182,7 @@ export function CourtReplay2D({
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawCourt(ctx, width, height, palette);
-      const { frames, shots } = useReplaySession.getState();
+      const { frames, shots, shotContactTimes } = useReplaySession.getState();
       const { timeSeconds } = usePlayback.getState();
       const pose = interpolateAtTime(frames, timeSeconds);
       const home = pose?.home ?? REST_HOME;
@@ -203,7 +203,7 @@ export function CourtReplay2D({
         });
       }
       for (const shot of shots) {
-        const start = frames.find((frame) => frame.shotIndex === shot.shotIndex)?.timeSeconds ?? 0;
+        const start = shotContactTimes[shot.shotIndex] ?? 0;
         if (timeSeconds < start + shot.flightSeconds * 0.55) continue;
         const land = project(shot.landing.x, shot.landing.y, width, height);
         ctx.beginPath();

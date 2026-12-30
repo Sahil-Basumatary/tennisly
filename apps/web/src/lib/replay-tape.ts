@@ -1,3 +1,4 @@
+import { withServeLeads } from "@/lib/serve-toss";
 import type { PointReplay, PointSummary, ReplayFrame, ShotSummary } from "@/types/replay";
 
 export const LIVE_POINT_BUFFER = 48;
@@ -57,7 +58,7 @@ export function trimTapeToLastPoints(tape: ReplayTape, maxPoints: number): Repla
 
 export function prepareHydratedTape(tape: ReplayTape, maxPoints?: number): ReplayTape {
   const sorted: ReplayTape = {
-    frames: [...tape.frames].sort((a, b) => a.timeSeconds - b.timeSeconds),
+    frames: withServeLeads([...tape.frames].sort((a, b) => a.timeSeconds - b.timeSeconds)),
     shots: tape.shots,
     points: [...tape.points].sort((a, b) => a.sequence - b.sequence),
   };
@@ -82,7 +83,7 @@ export function appendPointToTape(
     existing.shots.length === 0
       ? 0
       : Math.max(...existing.shots.map((shot) => shot.shotIndex)) + 1;
-  const frames = incoming.frames.map((frame) => ({
+  const frames = withServeLeads(incoming.frames).map((frame) => ({
     ...frame,
     timeSeconds: frame.timeSeconds + timeOffset,
     shotIndex: frame.shotIndex + shotOffset,

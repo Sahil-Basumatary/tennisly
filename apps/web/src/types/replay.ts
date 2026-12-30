@@ -40,6 +40,8 @@ export type ReplayFrame = {
   pointSequence: number;
   shotIndex: number;
   shotType: ShotType;
+  /** Set on frames before a serve is struck. */
+  leadIn?: boolean;
 };
 
 export type ShotSummary = {

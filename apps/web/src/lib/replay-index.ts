@@ -11,6 +11,11 @@ export function indexShotStartTimes(frames: ReplayFrame[]): number[] {
   return starts;
 }
 
+/** When each shot is struck, which for a serve is well after its first frame. */
+export function indexShotContactTimes(frames: ReplayFrame[]): number[] {
+  return indexShotStartTimes(frames.filter((frame) => !frame.leadIn));
+}
+
 /** Start times aligned to `points` order (by sequence), for prev/next point. */
 export function indexPointStartTimes(
   frames: ReplayFrame[],

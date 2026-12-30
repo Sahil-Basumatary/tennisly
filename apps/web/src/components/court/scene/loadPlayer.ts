@@ -32,6 +32,7 @@ export type LoadedPlayer = {
   racket?: RacketGrip;
   legs: readonly Leg[];
   spine?: TransformNode;
+  tossHand?: TransformNode;
   strokes: Partial<Record<SwingClip, StrokeProfile>>;
 };
 
@@ -78,16 +79,17 @@ export async function loadPlayer(
 
   const racket = attachPlayerRacket(result.meshes, result.transformNodes);
   const legs = (["L", "R"] as const).flatMap((side) => getPlayerLeg(result.transformNodes, side) ?? []);
+  const tossHand = result.transformNodes.find((node) => node.name === "LHand");
   const spine = result.transformNodes.find((node) => node.name === "LowerSpine");
   const { scale, footOffsetY } = calibratePlayerGround(result.meshes.filter(isBody), clips.idle, look.heightMetres ?? TARGET_HEIGHT_METRES[gender]);
   rig.scaling.scaleInPlace(scale);
   squareClipsToNet(clips, legs);
-  const strokes = measureStrokeProfiles(gender, clips, racket);
+  const strokes = measureStrokeProfiles(gender, clips, racket, tossHand);
   applyPlayerLook(result.meshes, look);
   // The glTF root owns its coordinate conversion quaternion; gameplay yaw belongs on its parent.
   const root = new TransformNode(name, scene);
   rig.parent = root;
-  return { root, clips, footOffsetY, racket, legs, spine, strokes };
+  return { root, clips, footOffsetY, racket, legs, spine, tossHand, strokes };
 }
 
 /** Hair is left out, or a high bun would shrink the player wearing it. */

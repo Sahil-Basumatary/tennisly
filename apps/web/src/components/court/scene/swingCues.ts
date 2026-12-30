@@ -18,7 +18,7 @@ export type SwingCue = {
 export function buildSwingCues(frames: ReplayFrame[], shots: ShotSummary[]): SwingCue[] {
   const contactTime = new Map<number, number>();
   for (const frame of frames) {
-    if (!contactTime.has(frame.shotIndex)) {
+    if (!frame.leadIn && !contactTime.has(frame.shotIndex)) {
       contactTime.set(frame.shotIndex, frame.timeSeconds);
     }
   }

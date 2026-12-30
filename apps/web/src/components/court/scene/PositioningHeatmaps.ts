@@ -30,8 +30,9 @@ export class PositioningHeatmaps {
 
   constructor(scene: Scene, frames: ReplayFrame[]) {
     this.root = new Mesh("positionHeatmaps", scene);
-    const homeGrid = buildHeatGrid(frames, "home");
-    const awayGrid = buildHeatGrid(frames, "away");
+    const rally = frames.filter((frame) => !frame.leadIn);
+    const homeGrid = buildHeatGrid(rally, "home");
+    const awayGrid = buildHeatGrid(rally, "away");
     this.homePlane = buildHeatPlane(scene, this.root, "home", homeGrid, {
       r: 1,
       g: 0.45,

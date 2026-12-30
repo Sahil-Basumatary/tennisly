@@ -88,14 +88,14 @@ export function CourtPreview({ matchId, match }: { matchId?: string; match: Matc
   const genders = useMemo(() => TOUR_GENDERS[tour], [tour]);
   const shots = useReplaySession((s) => s.shots);
   const activeShotIndex = useReplaySession((s) => s.activeShotIndex);
-  const shotStarts = useReplaySession((s) => s.shotStartTimes);
+  const shotContacts = useReplaySession((s) => s.shotContactTimes);
   const overlays = useReplaySession((s) => s.overlays);
   const toggleOverlay = useReplaySession((s) => s.toggleOverlay);
   const timeSeconds = usePlayback((s) => s.timeSeconds);
-  const activeShot = shots[activeShotIndex] ?? null;
+  const activeShot = timeSeconds >= (shotContacts[activeShotIndex] ?? 0) ? shots[activeShotIndex] ?? null : null;
   const callStamp = useMemo(
-    () => bounceCallAtTime(activeShot, timeSeconds, shotStarts[activeShotIndex] ?? 0),
-    [activeShot, activeShotIndex, shotStarts, timeSeconds],
+    () => bounceCallAtTime(activeShot, timeSeconds, shotContacts[activeShotIndex] ?? 0),
+    [activeShot, activeShotIndex, shotContacts, timeSeconds],
   );
   useReplayHotkeys({ enabled: Boolean(matchId) && !replayUnavailable });
 
