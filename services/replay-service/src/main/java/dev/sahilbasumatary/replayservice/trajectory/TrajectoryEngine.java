@@ -110,6 +110,9 @@ public class TrajectoryEngine {
 
             ShotDistributionModel model = index.resolve(shotType, tier);
             ShotParameters parameters = shotSampler.sample(shotType, model, random);
+            if (ShotKinematics.isServe(shotType)) {
+                parameters = parameters.atPace(context.servePace());
+            }
             Vector3 target =
                     ShotKinematics.isServe(shotType)
                             ? serveTarget(parameters, courtSign)

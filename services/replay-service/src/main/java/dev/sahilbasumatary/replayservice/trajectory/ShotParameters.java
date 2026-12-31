@@ -13,4 +13,15 @@ public record ShotParameters(
         double speedMetresPerSecond,
         double spinRateRadiansPerSecond,
         SpinType spinType,
-        double arcHeightMetres) {}
+        double arcHeightMetres) {
+
+    public ShotParameters atPace(double factor) {
+        return new ShotParameters(
+                landingLateralMetres,
+                landingDepthMetres,
+                speedMetresPerSecond * factor,
+                spinRateRadiansPerSecond,
+                spinType,
+                arcHeightMetres);
+    }
+}

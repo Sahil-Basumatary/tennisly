@@ -63,7 +63,7 @@ class ReplayGoldenHashTest {
                 index,
                 ReplayEngineFixtures.POINT_SEED,
                 properties,
-                new PointContext(ServeCourt.DEUCE, true));
+                new PointContext(ServeCourt.DEUCE, true, 1.0));
     }
 
     private List<ReplayFrame> twelvePointMatch() {
@@ -82,7 +82,7 @@ class ReplayGoldenHashTest {
                             index,
                             seed,
                             properties,
-                            new PointContext(ServeCourt.DEUCE, true));
+                            new PointContext(ServeCourt.DEUCE, true, 1.0));
             frames.addAll(
                     assembler.framesForPoint(trajectory, cursor, properties.framesPerSecond()));
             cursor += trajectory.durationSeconds();

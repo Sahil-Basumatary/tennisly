@@ -45,6 +45,8 @@ import org.springframework.stereotype.Service;
 public class ReplayGenerationService {
 
     private static final long POINT_SEED_PRIME = 0x9E3779B97F4A7C15L;
+    // The shot priors carry men's serve speeds; women's average roughly this fraction of them.
+    private static final double WOMENS_SERVE_PACE = 0.87;
     private static final Logger log = LoggerFactory.getLogger(ReplayGenerationService.class);
 
     private final MatchDataClient matchDataClient;
@@ -183,7 +185,8 @@ public class ReplayGenerationService {
                 engineProperties,
                 new PointContext(
                         serveCourt(points, slot),
-                        lastShotLandsIn(match, point, serverSide, shotTypes.size())));
+                        lastShotLandsIn(match, point, serverSide, shotTypes.size()),
+                        match.isWomensMatch() ? WOMENS_SERVE_PACE : 1.0));
     }
 
     private static ServeCourt serveCourt(List<MatchPointSummary> points, int slot) {

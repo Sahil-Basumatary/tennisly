@@ -53,7 +53,7 @@ class TrajectoryEngineTest {
                         index(),
                         SEED,
                         properties,
-                        new PointContext(ServeCourt.DEUCE, true));
+                        new PointContext(ServeCourt.DEUCE, true, 1.0));
 
         assertEquals(shotTypes.size(), trajectory.shots().size());
         assertTrue(trajectory.durationSeconds() > 0.0);
@@ -75,7 +75,7 @@ class TrajectoryEngineTest {
                         index(),
                         SEED,
                         properties,
-                        new PointContext(ServeCourt.DEUCE, true));
+                        new PointContext(ServeCourt.DEUCE, true, 1.0));
 
         trajectory
                 .shots()
@@ -112,7 +112,7 @@ class TrajectoryEngineTest {
                         index(),
                         SEED,
                         properties,
-                        new PointContext(ServeCourt.DEUCE, true));
+                        new PointContext(ServeCourt.DEUCE, true, 1.0));
         PointTrajectory second =
                 engine.generate(
                         1,
@@ -124,7 +124,7 @@ class TrajectoryEngineTest {
                         index(),
                         SEED,
                         properties,
-                        new PointContext(ServeCourt.DEUCE, true));
+                        new PointContext(ServeCourt.DEUCE, true, 1.0));
 
         assertEquals(first.shots().get(2).landingPoint(), second.shots().get(2).landingPoint());
     }
@@ -152,6 +152,30 @@ class TrajectoryEngineTest {
     }
 
     @Test
+    void slowerServePaceStillFindsTheBox() {
+        for (ServeCourt court : ServeCourt.values()) {
+            double full = 0;
+            double eased = 0;
+            for (long seed = 0; seed < 100; seed++) {
+                ShotTrajectory serve =
+                        play(PlayerSide.HOME, court, true, seed, 0.87).shots().get(0);
+                double depth = serve.landingPoint().y();
+                assertTrue(
+                        depth > 0 && depth <= CourtGeometry.SERVICE_LINE_FROM_NET_METRES,
+                        court + " seed " + seed + " depth " + depth);
+                assertTrue(netClearance(serve) > 0, court + " seed " + seed + " hit the net");
+                eased += serve.launchSpeedMetresPerSecond();
+                full +=
+                        play(PlayerSide.HOME, court, true, seed)
+                                .shots()
+                                .get(0)
+                                .launchSpeedMetresPerSecond();
+            }
+            assertTrue(eased < full * 0.93, court + " serves barely slowed down");
+        }
+    }
+
+    @Test
     void lastShotAgreesWithTheLedger() {
         for (long seed = 0; seed < 100; seed++) {
             PointTrajectory won = play(PlayerSide.HOME, ServeCourt.DEUCE, true, seed);
@@ -163,6 +187,11 @@ class TrajectoryEngineTest {
 
     private PointTrajectory play(
             PlayerSide server, ServeCourt court, boolean landsIn, long seed) {
+        return play(server, court, landsIn, seed, 1.0);
+    }
+
+    private PointTrajectory play(
+            PlayerSide server, ServeCourt court, boolean landsIn, long seed, double servePace) {
         return engine.generate(
                 1,
                 server,
@@ -173,7 +202,7 @@ class TrajectoryEngineTest {
                 index(),
                 seed,
                 properties,
-                new PointContext(court, landsIn));
+                new PointContext(court, landsIn, servePace));
     }
 
     private static boolean isIn(PointTrajectory point) {
