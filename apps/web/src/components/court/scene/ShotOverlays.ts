@@ -196,6 +196,8 @@ function buildShotVisual(
     ? materials.landingIn
     : materials.landingOut;
   arc.material = materials.arc;
+  // A partly drawn line has no bounds of its own, and Babylon throws when it sorts one.
+  arc.subMeshes[0].setBoundingInfo(arc.getBoundingInfo());
   const serveBox = shot.shotType.includes("SERVE") ? buildServeBox(scene, shot, materials.serveBox) : null;
   for (const mesh of [arc, landing, serveBox]) {
     if (!mesh) continue;
