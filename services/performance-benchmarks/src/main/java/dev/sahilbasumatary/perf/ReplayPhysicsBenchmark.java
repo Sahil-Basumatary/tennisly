@@ -165,6 +165,6 @@ public class ReplayPhysicsBenchmark {
                 index,
                 seed,
                 properties,
-                new PointContext(ServeCourt.DEUCE, true));
+                new PointContext(ServeCourt.DEUCE, true, 1.0));
     }
 }
