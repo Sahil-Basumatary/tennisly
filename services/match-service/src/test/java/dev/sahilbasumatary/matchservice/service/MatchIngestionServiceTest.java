@@ -2,7 +2,9 @@ package dev.sahilbasumatary.matchservice.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -21,12 +23,17 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
 
 class MatchIngestionServiceTest {
 
     @Test
-    void liveBoardChecksMainToursBeforeTheGeneralFeed() {
+    void readsEachBoardOnceWithoutTapesOnTheFreePlan() {
         TennisDataMatchClient matchClient = mock(TennisDataMatchClient.class);
+        when(matchClient.listMatches("live", 200, 0)).thenReturn(List.of(upstream(null)));
+        IngestSchedule schedule = mock(IngestSchedule.class);
+        when(schedule.plan()).thenReturn(IngestPlan.FREE);
+        when(schedule.claim(any())).thenReturn(true);
         final MatchIngestionService service =
                 new MatchIngestionService(
                         matchClient,
@@ -34,14 +41,17 @@ class MatchIngestionServiceTest {
                         mock(MatchPointRepository.class),
                         mock(MatchEventLogService.class),
                         mock(MatchEventDispatch.class),
-                        50);
+                        schedule,
+                        mock(PlatformTransactionManager.class),
+                        200);
 
-        service.ingestLiveBoard();
+        service.ingestDueBoards();
 
-        verify(matchClient).listMatches("live", "atp", 50, 0);
-        verify(matchClient).listMatches("live", "wta", 50, 0);
-        verify(matchClient).listMatches("live", 50, 0);
-        verify(matchClient).listMatches("upcoming", 50, 0);
+        verify(matchClient).listMatches("live", 200, 0);
+        verify(matchClient).listMatches("upcoming", 200, 0);
+        verify(matchClient).listMatches("completed", 200, 0);
+        verify(matchClient, never()).listPoints(anyLong());
+        verify(schedule).retrySooner(IngestBoard.COMPLETED);
     }
 
     @Test
@@ -76,7 +86,9 @@ class MatchIngestionServiceTest {
                         mock(MatchPointRepository.class),
                         eventLogService,
                         mock(MatchEventDispatch.class),
-                        50);
+                        mock(IngestSchedule.class),
+                        mock(PlatformTransactionManager.class),
+                        200);
         ResolvedPlayerDto home =
                 new ResolvedPlayerDto(
                         UUID.randomUUID(), "home", "Home", "Player", "GBR", "FEMALE");
@@ -93,27 +105,29 @@ class MatchIngestionServiceTest {
                             saved.setId(UUID.randomUUID());
                             return saved;
                         });
-        UpstreamMatchDto upstream =
-                new UpstreamMatchDto(
-                        42,
-                        "lta-42",
-                        "Monterrey Open",
-                        "HARD",
-                        "BEST_OF_THREE",
-                        "Round of 32",
-                        "live",
-                        false,
-                        false,
-                        Instant.parse("2026-08-25T12:00:00Z"),
-                        new PlayerSide(1L, "Home", "Player", "Home Player"),
-                        new PlayerSide(2L, "Away", "Player", "Away Player"),
-                        null,
-                        score);
-
-        service.upsertMatch(upstream, false, "wta");
+        service.upsertMatch(upstream(score), List.of());
 
         ArgumentCaptor<Match> saved = ArgumentCaptor.forClass(Match.class);
         verify(matchRepository).saveAndFlush(saved.capture());
         return saved.getValue();
+    }
+
+    private static UpstreamMatchDto upstream(ScoreSnapshot score) {
+        return new UpstreamMatchDto(
+                42,
+                "lta-42",
+                "Monterrey Open",
+                "wta",
+                "HARD",
+                "BEST_OF_THREE",
+                "Round of 32",
+                "live",
+                false,
+                false,
+                Instant.parse("2026-08-25T12:00:00Z"),
+                new PlayerSide(1L, "Home", "Player", "Home Player"),
+                new PlayerSide(2L, "Away", "Player", "Away Player"),
+                null,
+                score);
     }
 }

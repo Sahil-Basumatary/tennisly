@@ -48,9 +48,9 @@ tennisly:
     replay-service-uri: ${REPLAY_SERVICE_URI:}
   ingest:
     enabled: ${MATCH_INGEST_ENABLED:true}
-    live-fixed-delay-ms: ${MATCH_INGEST_LIVE_DELAY_MS:60000}
-    completed-fixed-delay-ms: ${MATCH_INGEST_COMPLETED_DELAY_MS:21600000}
-    page-size: ${MATCH_INGEST_PAGE_SIZE:50}
+    # free, basic or pro. Match this to the Live Tennis plan the key is on.
+    plan: ${LIVETENNIS_PLAN:free}
+    page-size: ${MATCH_INGEST_PAGE_SIZE:200}
   # Same secret the gateway presents; blank locally so make up stays open.
   internal-token: ${GATEWAY_INTERNAL_TOKEN:}
   kafka:

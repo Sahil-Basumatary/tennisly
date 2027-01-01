@@ -18,15 +18,11 @@ import dev.sahilbasumatary.matchservice.entity.Surface;
 import dev.sahilbasumatary.matchservice.repository.MatchPointRepository;
 import dev.sahilbasumatary.matchservice.repository.MatchRepository;
 import java.time.Instant;
-import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,20 +30,23 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Service
 @ConditionalOnProperty(name = "tennisly.ingest.enabled", havingValue = "true", matchIfMissing = true)
 public class MatchIngestionService {
 
-    private static final int LIVE_POINT_TAPE_BUDGET = 8;
     private static final Logger log = LoggerFactory.getLogger(MatchIngestionService.class);
+    private static final List<String> TOUR_PRIORITY = List.of("atp", "wta", "challenger", "itf");
 
     private final TennisDataMatchClient matchClient;
     private final MatchRepository matchRepository;
     private final MatchPointRepository pointRepository;
     private final MatchEventLogService eventLogService;
     private final MatchEventDispatch eventDispatch;
+    private final IngestSchedule schedule;
+    private final TransactionTemplate transactions;
     private final int pageSize;
 
     public MatchIngestionService(
@@ -56,67 +55,48 @@ public class MatchIngestionService {
             MatchPointRepository pointRepository,
             MatchEventLogService eventLogService,
             MatchEventDispatch eventDispatch,
-            @Value("${tennisly.ingest.page-size:50}") int pageSize) {
+            IngestSchedule schedule,
+            PlatformTransactionManager transactionManager,
+            @Value("${tennisly.ingest.page-size:200}") int pageSize) {
         this.matchClient = matchClient;
         this.matchRepository = matchRepository;
         this.pointRepository = pointRepository;
         this.eventLogService = eventLogService;
         this.eventDispatch = eventDispatch;
-        this.pageSize = Math.max(1, Math.min(pageSize, 100));
+        this.schedule = schedule;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.pageSize = Math.max(1, Math.min(pageSize, 200));
     }
 
-    @Scheduled(fixedDelayString = "${tennisly.ingest.live-fixed-delay-ms:60000}")
-    public void ingestLiveBoard() {
-        ingestFeaturedLive();
-        ingestStatus("upcoming");
-    }
-
-    @Scheduled(fixedDelayString = "${tennisly.ingest.completed-fixed-delay-ms:21600000}")
-    public void ingestCompletedBoard() {
-        ingestStatus("completed");
-    }
-
-    public int ingestStatus(String status) {
-        List<UpstreamMatchDto> upstream = matchClient.listMatches(status, pageSize, 0);
-        return ingestRows(status, upstream, Set.of(), Map.of());
-    }
-
-    private int ingestFeaturedLive() {
-        Map<Long, UpstreamMatchDto> upstream = new LinkedHashMap<>();
-        Map<Long, String> sourceTours = new HashMap<>();
-        Set<Long> pointTapeIds = new LinkedHashSet<>();
-        for (String tour : List.of("atp", "wta")) {
-            for (UpstreamMatchDto dto : matchClient.listMatches("live", tour, pageSize, 0)) {
-                upstream.putIfAbsent(dto.providerMatchId(), dto);
-                sourceTours.putIfAbsent(dto.providerMatchId(), tour);
-                if (!dto.doubles() && pointTapeIds.size() < LIVE_POINT_TAPE_BUDGET) {
-                    pointTapeIds.add(dto.providerMatchId());
-                }
+    @Scheduled(fixedDelayString = "${tennisly.ingest.tick-ms:5000}")
+    public void ingestDueBoards() {
+        for (IngestBoard board : IngestBoard.values()) {
+            if (schedule.claim(board)) {
+                ingestBoard(board);
             }
         }
-        for (UpstreamMatchDto dto : matchClient.listMatches("live", pageSize, 0)) {
-            upstream.putIfAbsent(dto.providerMatchId(), dto);
-        }
-        return ingestRows("live", List.copyOf(upstream.values()), pointTapeIds, sourceTours);
     }
 
-    private int ingestRows(
-            String status,
-            List<UpstreamMatchDto> upstream,
-            Set<Long> pointTapeIds,
-            Map<Long, String> sourceTours) {
+    public int ingestBoard(IngestBoard board) {
+        List<UpstreamMatchDto> upstream =
+                matchClient.listMatches(board.status(), pageSize, 0).stream()
+                        .filter(dto -> !dto.doubles())
+                        .sorted(Comparator.comparingInt(MatchIngestionService::tourRank))
+                        .toList();
+        if (upstream.isEmpty() && board == IngestBoard.COMPLETED) {
+            schedule.retrySooner(board);
+        }
+        int tapesLeft = schedule.plan().tapes(board);
         int upserted = 0;
         for (UpstreamMatchDto dto : upstream) {
-            if (dto.doubles()) {
-                continue;
-            }
             try {
-                if (upsertMatch(
-                        dto,
-                        pointTapeIds.contains(dto.providerMatchId()),
-                        sourceTours.get(dto.providerMatchId()))) {
-                    upserted += 1;
+                List<UpstreamPointDto> tape = List.of();
+                if (tapesLeft > 0 && needsTape(dto, board)) {
+                    tapesLeft -= 1;
+                    tape = matchClient.listPoints(dto.providerMatchId());
                 }
+                upsertMatch(dto, tape);
+                upserted += 1;
             } catch (RuntimeException ex) {
                 log.warn(
                         "Skipping upstream match {} ({}): {}",
@@ -125,35 +105,48 @@ public class MatchIngestionService {
                         ex.getMessage());
             }
         }
-        log.info("Ingested status={} upserted={}", status, upserted);
+        log.info("Ingested board={} upserted={}", board, upserted);
         return upserted;
     }
 
-    @Transactional
-    public boolean upsertMatch(UpstreamMatchDto dto) {
-        return upsertMatch(dto, false, null);
+    private boolean needsTape(UpstreamMatchDto dto, IngestBoard board) {
+        if (board == IngestBoard.LIVE) {
+            return true;
+        }
+        return matchRepository
+                .findByExternalId(dto.externalId())
+                .map(match -> match.getStatus() != MatchStatus.COMPLETED || match.getPointCount() == 0)
+                .orElse(true);
     }
 
-    @Transactional
-    boolean upsertMatch(UpstreamMatchDto dto, boolean refreshPointTape, String sourceTour) {
-        Optional<ResolvedPlayerDto> home =
-                matchClient.resolvePlayer(
-                        dto.home() == null ? null : dto.home().providerPlayerId(),
-                        dto.home() == null ? null : dto.home().firstName(),
-                        dto.home() == null ? null : dto.home().lastName(),
-                        dto.home() == null ? "Home" : dto.home().displayName(),
-                        null);
-        Optional<ResolvedPlayerDto> away =
-                matchClient.resolvePlayer(
-                        dto.away() == null ? null : dto.away().providerPlayerId(),
-                        dto.away() == null ? null : dto.away().firstName(),
-                        dto.away() == null ? null : dto.away().lastName(),
-                        dto.away() == null ? "Away" : dto.away().displayName(),
-                        null);
-        if (home.isEmpty() || away.isEmpty()) {
-            throw new IllegalStateException("Unable to resolve both players");
-        }
+    private static int tourRank(UpstreamMatchDto dto) {
+        int rank = dto.tour() == null ? -1 : TOUR_PRIORITY.indexOf(dto.tour());
+        return rank < 0 ? TOUR_PRIORITY.size() : rank;
+    }
 
+    // The reads above stay outside the transaction so a slow feed can't hold a database connection.
+    void upsertMatch(UpstreamMatchDto dto, List<UpstreamPointDto> tape) {
+        ResolvedPlayerDto home = resolve(dto.home(), "Home");
+        ResolvedPlayerDto away = resolve(dto.away(), "Away");
+        transactions.executeWithoutResult(status -> store(dto, tape, home, away));
+    }
+
+    private ResolvedPlayerDto resolve(TennisDataMatchClient.PlayerSide side, String fallback) {
+        return matchClient
+                .resolvePlayer(
+                        side == null ? null : side.providerPlayerId(),
+                        side == null ? null : side.firstName(),
+                        side == null ? null : side.lastName(),
+                        side == null ? fallback : side.displayName(),
+                        null)
+                .orElseThrow(() -> new IllegalStateException("Unable to resolve both players"));
+    }
+
+    private void store(
+            UpstreamMatchDto dto,
+            List<UpstreamPointDto> tape,
+            ResolvedPlayerDto home,
+            ResolvedPlayerDto away) {
         final MatchStatus nextStatus = mapStatus(dto.status());
         Match match =
                 matchRepository
@@ -167,39 +160,42 @@ public class MatchIngestionService {
         match.setSurface(mapSurface(dto.surface()));
         match.setBestOfSets(mapBestOf(dto.format()));
         match.setScheduledAt(dto.scheduledAt());
-        String knownTour = sourceTour;
+        String knownTour = dto.tour();
         if ((knownTour == null || knownTour.isBlank())
                 && match.getMetadata().get("tour") instanceof String storedTour) {
             knownTour = storedTour;
         }
-        match.setMetadata(buildMetadata(dto, home.get(), away.get(), knownTour));
+        match.setMetadata(buildMetadata(dto, home, away, knownTour));
         applyStatusTimestamps(match, nextStatus);
         match.setStatus(nextStatus);
 
         if (created) {
-            match.addPlayer(toPlayer(home.get(), PlayerSide.HOME));
-            match.addPlayer(toPlayer(away.get(), PlayerSide.AWAY));
+            match.addPlayer(toPlayer(home, PlayerSide.HOME));
+            match.addPlayer(toPlayer(away, PlayerSide.AWAY));
         } else {
             for (MatchPlayer player : match.getPlayers()) {
                 if (player.getSide() == PlayerSide.HOME) {
-                    player.setPlayerId(home.get().id());
-                    player.setDisplayName(displayName(home.get()));
+                    player.setPlayerId(home.id());
+                    player.setDisplayName(displayName(home));
                 } else if (player.getSide() == PlayerSide.AWAY) {
-                    player.setPlayerId(away.get().id());
-                    player.setDisplayName(displayName(away.get()));
+                    player.setPlayerId(away.id());
+                    player.setDisplayName(displayName(away));
                 }
             }
         }
 
         if (dto.score() != null) {
-            match.setCurrentScore(toCurrentScore(dto.score(), home.get().id(), away.get().id()));
+            match.setCurrentScore(toCurrentScore(dto.score(), home.id(), away.id()));
         } else if (created) {
-            match.setCurrentScore(emptyScore(home.get().id(), away.get().id()));
+            match.setCurrentScore(emptyScore(home.id(), away.id()));
         }
 
-        if (nextStatus == MatchStatus.COMPLETED || refreshPointTape) {
-            replacePoints(match, dto.providerMatchId(), home.get().id(), away.get().id());
+        if (!tape.isEmpty()) {
+            replacePoints(match, tape, home.id(), away.id());
         }
+        // The site stops showing a match as live once it goes quiet, so a rain delay with no score
+        // change still has to count as an update.
+        match.setUpdatedAt(Instant.now());
 
         Match saved =
                 created ? matchRepository.saveAndFlush(match) : matchRepository.save(match);
@@ -219,19 +215,16 @@ public class MatchIngestionService {
                             saved, MatchEventType.UPDATED, Map.of("status", nextStatus));
             publish(saved, MatchEvent.updated(saved.getId(), nextStatus.name()), sequence);
         }
-        return true;
     }
 
-    private void replacePoints(Match match, long ltaId, UUID homeId, UUID awayId) {
-        List<UpstreamPointDto> tape = matchClient.listPoints(ltaId);
-        if (tape.isEmpty()) {
-            return;
-        }
-        if (match.getId() != null) {
-            pointRepository.deleteByMatchId(match.getId());
-        }
+    private void replacePoints(
+            Match match, List<UpstreamPointDto> tape, UUID homeId, UUID awayId) {
         match.getPoints().clear();
         match.setPointCount(0);
+        if (match.getId() != null) {
+            // Hibernate inserts before it deletes, which would clash on the point sequence.
+            pointRepository.flush();
+        }
         MatchPoint last = null;
         for (UpstreamPointDto row : tape) {
             MatchPoint point = new MatchPoint();
