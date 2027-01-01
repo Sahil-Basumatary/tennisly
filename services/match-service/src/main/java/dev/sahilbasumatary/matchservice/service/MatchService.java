@@ -29,6 +29,7 @@ import dev.sahilbasumatary.matchservice.repository.MatchRepository;
 import dev.sahilbasumatary.matchservice.repository.PointMatchSnapshot;
 import dev.sahilbasumatary.matchservice.web.PageBounds;
 import io.micrometer.core.instrument.Timer;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -47,6 +48,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class MatchService {
+
+    // Oldest-first paging fills up with abandoned fixtures whenever the feed has had a gap.
+    private static final Duration LATE_START_ALLOWANCE = Duration.ofHours(12);
 
     private static final Logger log = LoggerFactory.getLogger(MatchService.class);
     private final MatchRepository matchRepository;
@@ -131,7 +135,11 @@ public class MatchService {
         } else if (status != null) {
             matches =
                     status == MatchStatus.SCHEDULED
-                            ? matchRepository.findByStatusOrderByScheduledAtAsc(status, pageable)
+                            ? matchRepository
+                                    .findByStatusAndScheduledAtGreaterThanEqualOrderByScheduledAtAsc(
+                                            status,
+                                            Instant.now().minus(LATE_START_ALLOWANCE),
+                                            pageable)
                             : matchRepository.findByStatusOrderByScheduledAtDesc(status, pageable);
         } else {
             matches = matchRepository.findAllByOrderByScheduledAtAsc(pageable);

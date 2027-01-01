@@ -2,6 +2,7 @@ package dev.sahilbasumatary.matchservice.repository;
 
 import dev.sahilbasumatary.matchservice.entity.Match;
 import dev.sahilbasumatary.matchservice.entity.MatchStatus;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,7 +28,8 @@ public interface MatchRepository extends JpaRepository<Match, UUID> {
     List<Match> findAllByOrderByScheduledAtAsc(Pageable pageable);
 
     @EntityGraph(attributePaths = "players")
-    List<Match> findByStatusOrderByScheduledAtAsc(MatchStatus status, Pageable pageable);
+    List<Match> findByStatusAndScheduledAtGreaterThanEqualOrderByScheduledAtAsc(
+            MatchStatus status, Instant from, Pageable pageable);
 
     @EntityGraph(attributePaths = "players")
     List<Match> findByStatusOrderByScheduledAtDesc(MatchStatus status, Pageable pageable);

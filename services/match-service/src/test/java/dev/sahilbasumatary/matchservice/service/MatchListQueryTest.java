@@ -1,6 +1,7 @@
 package dev.sahilbasumatary.matchservice.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -17,12 +18,15 @@ import dev.sahilbasumatary.matchservice.repository.MatchPointCommitStore;
 import dev.sahilbasumatary.matchservice.repository.MatchPointRepository;
 import dev.sahilbasumatary.matchservice.repository.MatchRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Pageable;
@@ -96,8 +100,20 @@ class MatchListQueryTest {
                 .findByStatusOrderByScheduledAtDesc(
                         eq(MatchStatus.IN_PROGRESS), any(Pageable.class));
         verify(matchRepository, never())
-                .findByStatusOrderByScheduledAtAsc(
-                        eq(MatchStatus.IN_PROGRESS), any(Pageable.class));
+                .findByStatusAndScheduledAtGreaterThanEqualOrderByScheduledAtAsc(
+                        eq(MatchStatus.IN_PROGRESS), any(), any(Pageable.class));
+    }
+
+    @Test
+    void upcomingListSkipsFixturesThatShouldHaveStartedLongAgo() {
+        matchService.listMatches(MatchStatus.SCHEDULED, null, 0, 20);
+
+        ArgumentCaptor<Instant> from = ArgumentCaptor.forClass(Instant.class);
+        verify(matchRepository)
+                .findByStatusAndScheduledAtGreaterThanEqualOrderByScheduledAtAsc(
+                        eq(MatchStatus.SCHEDULED), from.capture(), any(Pageable.class));
+        assertTrue(from.getValue().isAfter(Instant.now().minus(Duration.ofHours(13))));
+        assertTrue(from.getValue().isBefore(Instant.now().minus(Duration.ofHours(11))));
     }
 
     @Test
