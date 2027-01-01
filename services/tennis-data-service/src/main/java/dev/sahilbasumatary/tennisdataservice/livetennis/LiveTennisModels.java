@@ -18,6 +18,7 @@ final class LiveTennisModels {
     record MatchPayload(
             long id,
             String tournament,
+            String tour,
             String surface,
             Boolean indoor,
             String format,
@@ -44,6 +45,13 @@ final class LiveTennisModels {
             Integer server,
             @JsonProperty("is_tiebreak") Boolean tiebreak,
             String timestamp) {}
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record ErrorPayload(
+            String error,
+            String scope,
+            @JsonProperty("resets_at") String resetsAt,
+            @JsonProperty("retry_at_epoch") Long retryAtEpoch) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     record HistoryTapeResponse(MatchPayload match, List<ScorePayload> tape) {}

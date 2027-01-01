@@ -27,7 +27,7 @@ public class LiveMatchController {
             @RequestParam(required = false) String tour,
             @RequestParam(defaultValue = "50") int limit,
             @RequestParam(defaultValue = "0") int offset) {
-        int safeLimit = Math.min(Math.max(limit, 1), 100);
+        int safeLimit = Math.min(Math.max(limit, 1), 200);
         int safeOffset = Math.max(offset, 0);
         if ("completed".equalsIgnoreCase(status) || "history".equalsIgnoreCase(status)) {
             return ResponseEntity.ok(

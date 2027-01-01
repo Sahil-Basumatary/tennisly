@@ -7,6 +7,7 @@ public record UpstreamMatchData(
         long providerMatchId,
         String externalId,
         String tournamentName,
+        String tour,
         String surface,
         String format,
         String round,

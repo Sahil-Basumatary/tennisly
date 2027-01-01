@@ -47,7 +47,7 @@ tennis:
       base-url: ${TENNIS_LIVETENNIS_BASE_URL:https://api.livetennisapi.com/api/public/v1}
       api-key: ${TENNIS_LIVETENNIS_API_KEY:}
       max-attempts: ${TENNIS_LIVETENNIS_MAX_ATTEMPTS:3}
-      requests-per-minute: ${TENNIS_LIVETENNIS_REQUESTS_PER_MINUTE:60}
+      requests-per-minute: ${TENNIS_LIVETENNIS_REQUESTS_PER_MINUTE:30}
       circuit-breaker:
         failure-threshold: ${TENNIS_LIVETENNIS_FAILURE_THRESHOLD:5}
         open-duration: ${TENNIS_LIVETENNIS_OPEN_DURATION:PT2M}

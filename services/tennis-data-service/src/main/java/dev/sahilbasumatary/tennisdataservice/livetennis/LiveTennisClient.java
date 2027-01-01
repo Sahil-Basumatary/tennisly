@@ -42,7 +42,7 @@ public class LiveTennisClient {
             @Value("${tennis.data.livetennis.base-url}") String baseUrl,
             @Value("${tennis.data.livetennis.api-key:}") String apiKey,
             @Value("${tennis.data.livetennis.max-attempts:3}") int maxAttempts,
-            @Value("${tennis.data.livetennis.requests-per-minute:60}") int requestsPerMinute,
+            @Value("${tennis.data.livetennis.requests-per-minute:30}") int requestsPerMinute,
             @Value("${tennis.data.livetennis.circuit-breaker.failure-threshold:5}")
                     int failureThreshold,
             @Value("${tennis.data.livetennis.circuit-breaker.open-duration:PT2M}")
@@ -128,6 +128,7 @@ public class LiveTennisClient {
                 payload.id(),
                 "lta-" + payload.id(),
                 payload.tournament(),
+                payload.tour(),
                 normalizeSurface(payload.surface()),
                 payload.format(),
                 payload.round(),
@@ -183,6 +184,11 @@ public class LiveTennisClient {
                             return response.getBody();
                         } catch (HttpStatusCodeException ex) {
                             lastFailure = ex;
+                            Instant blockedUntil = blockedUntil(ex);
+                            if (blockedUntil != null) {
+                                circuitBreaker.openUntil(blockedUntil);
+                                throw ex;
+                            }
                             if (!shouldRetry(ex) || attempt == maxAttempts) {
                                 circuitBreaker.recordFailure();
                                 throw ex;
@@ -212,6 +218,32 @@ public class LiveTennisClient {
 
     private boolean shouldRetry(HttpStatusCodeException ex) {
         return ex.getStatusCode().value() == 429 || ex.getStatusCode().is5xxServerError();
+    }
+
+    // Calling again after the daily limit can earn a 24-hour block, so stop until it resets.
+    private Instant blockedUntil(HttpStatusCodeException ex) {
+        if (ex.getStatusCode().value() != 429) {
+            return null;
+        }
+        LiveTennisModels.ErrorPayload error;
+        try {
+            error = ex.getResponseBodyAs(LiveTennisModels.ErrorPayload.class);
+        } catch (RuntimeException unreadable) {
+            return null;
+        }
+        if (error == null) {
+            return null;
+        }
+        if ("abuse_throttled".equals(error.error())) {
+            return error.retryAtEpoch() == null
+                    ? clock.instant().plus(Duration.ofDays(1))
+                    : Instant.ofEpochSecond(error.retryAtEpoch());
+        }
+        if (!"day".equals(error.scope())) {
+            return null;
+        }
+        Instant resetsAt = parseInstant(error.resetsAt());
+        return resetsAt == null ? clock.instant().plus(Duration.ofHours(1)) : resetsAt;
     }
 
     private Duration backoff(int attempt) {
@@ -339,10 +371,16 @@ public class LiveTennisClient {
             openUntil = null;
         }
 
+        void openUntil(Instant until) {
+            openUntil = until;
+            log.warn("Live Tennis limit reached, pausing until {}", until);
+        }
+
         void recordFailure() {
             failures += 1;
-            if (failures >= failureThreshold) {
-                openUntil = Instant.now(clock).plus(openDuration);
+            Instant reopenAt = Instant.now(clock).plus(openDuration);
+            if (failures >= failureThreshold && (openUntil == null || openUntil.isBefore(reopenAt))) {
+                openUntil = reopenAt;
                 log.warn("Live Tennis circuit opened until {}", openUntil);
             }
         }
