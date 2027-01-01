@@ -165,6 +165,21 @@ jobs:
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
+    services:
+      # Without a database the match-service integration tests skip themselves.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: tennisly_matches
+          POSTGRES_USER: tennisly
+          POSTGRES_PASSWORD: tennisly_dev
+        ports:
+          - 15432:5432
+        options: >-
+          --health-cmd "pg_isready -U tennisly -d tennisly_matches"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
