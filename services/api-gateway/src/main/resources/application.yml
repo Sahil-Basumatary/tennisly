@@ -37,7 +37,8 @@ spring:
         - id: tennis-data-service
           uri: ${TENNIS_DATA_SERVICE_URI:lb://tennis-data-service}
           predicates:
-            - Path=/api/tennis/**
+            # The live match feed is left out: each call to it uses up our daily allowance.
+            - Path=/api/tennis/players/**,/api/tennis/rankings/**,/api/tennis/tournaments/**,/api/tennis/shot-distributions/**
         - id: match-service
           uri: ${MATCH_SERVICE_URI:lb://match-service}
           predicates:
