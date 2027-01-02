@@ -40,6 +40,18 @@ public class MatchDataClient {
         }
     }
 
+    public List<MatchSummary> fetchCompleted(int page, int size) {
+        try {
+            return restClient
+                    .get()
+                    .uri("/api/matches?status=COMPLETED&page={page}&size={size}", page, size)
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<MatchSummary>>() {});
+        } catch (RestClientException ex) {
+            throw new DownstreamServiceException("Failed to list completed matches", ex);
+        }
+    }
+
     public List<MatchPointSummary> fetchPoints(UUID matchId) {
         try {
             return restClient
